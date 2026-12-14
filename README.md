@@ -7,7 +7,10 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-blueviolet)](https://dotnet.microsoft.com/)
+[![Build](https://github.com/LongTailSecurity/wlsa-solo/actions/workflows/build.yml/badge.svg)](https://github.com/LongTailSecurity/wlsa-solo/actions/workflows/build.yml)
 [![Status: Public Beta](https://img.shields.io/badge/Release-v0.1.0--beta.2-blue)](https://github.com/LongTailSecurity/wlsa-solo/releases)
+
+> **English Overview**: **WLSA Solo** is an open-source, offline Windows Event Log (`.evtx`) forensics and security diagnostic tool built with .NET 8 and Blazor Hybrid (WPF). It performs one-click local log scans or analyzes exported `.evtx` files using rule-based detection (Windows standard logs, Critical Events, and Sysmon), MITRE ATT&amp;CK mapping, ONNX ML inference, and PDF/CSV reporting — completely offline with zero telemetry. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing and privacy details.
 
 ---
 
@@ -122,6 +125,14 @@ dotnet publish src/Solo.Hybrid/Solo.Hybrid.csproj -c Release -r win-x64 `
 ## ライセンス
 
 **MIT License** — 詳細は [LICENSE](LICENSE) を参照してください。
+
+## Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+
+詳細は [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) を参照してください。
 
 ---
 
