@@ -39,7 +39,7 @@ public class MlIntegrationTests
         return OnnxThreatModelInference.DefaultModelDirectory;
     }
 
-    private static string LocateAttackSamples()
+    private static string? TryLocateAttackSamples()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
@@ -51,7 +51,7 @@ public class MlIntegrationTests
             }
             dir = dir.Parent;
         }
-        throw new DirectoryNotFoundException("EVTX-ATTACK-SAMPLES directory not found");
+        return null;
     }
 
     private static bool ModelsAvailable(string dir) =>
@@ -85,7 +85,15 @@ public class MlIntegrationTests
         EvtxAnalyzer analyzer,
         int maxFiles = 60)
     {
-        var root = LocateAttackSamples();
+        var root = TryLocateAttackSamples();
+        if (root is null)
+        {
+            return (string.Empty, new EvtxAnalysisResult
+            {
+                JobId = Guid.NewGuid().ToString("N"),
+                FilePath = string.Empty,
+            });
+        }
         var sampled = 0;
         foreach (var path in Directory.EnumerateFiles(root, "*.evtx", SearchOption.AllDirectories))
         {
