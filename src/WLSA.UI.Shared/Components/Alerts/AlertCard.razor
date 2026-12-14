@@ -1,0 +1,192 @@
+@*
+    AlertCard: most-frequent UI element across all WLSA products.
+    Shows severity color stripe (left edge) + title + meta row (time/computer/user)
+    + optional description + optional footer slot for actions/expanded detail.
+
+    Accessibility:
+      - Uses role="article" and aria-label so screen readers announce a coherent unit.
+      - Severity is conveyed via color, icon (in the badge), and text — never color alone.
+      - Card is keyboard-focusable when an OnClick handler is supplied.
+*@
+
+<MudCard Class="@CardClass"
+         Style="@CardStyle"
+         Elevation="1"
+         tabindex="@(OnClick.HasDelegate ? 0 : -1)"
+         role="article"
+         aria-label="@AriaLabel"
+         @onclick="HandleClick"
+         @onkeydown="HandleKeyDown">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <div class="wlsa-alert-card__header-row">
+                <MudText Typo="Typo.h4" Class="wlsa-alert-card__title">@Title</MudText>
+                <SeverityBadge Severity="Severity" IsDarkMode="IsDarkMode" />
+            </div>
+            <div class="wlsa-alert-card__meta-row">
+                @if (DetectedAt is not null)
+                {
+                    <MudTooltip Text="@DetectedAt.Value.ToString("yyyy-MM-ddTHH:mm:sszzz")">
+                        <span class="wlsa-alert-card__meta">
+                            <MudIcon Icon="@Icons.Material.Filled.Schedule"
+                                     Size="Size.Small"
+                                     aria-hidden="true" />
+                            @RelativeTime
+                        </span>
+                    </MudTooltip>
+                }
+                @if (!string.IsNullOrWhiteSpace(ComputerName))
+                {
+                    <span class="wlsa-alert-card__meta">
+                        <MudIcon Icon="@Icons.Material.Filled.Computer"
+                                 Size="Size.Small"
+                                 aria-hidden="true" />
+                        @ComputerName
+                    </span>
+                }
+                @if (!string.IsNullOrWhiteSpace(UserName))
+                {
+                    <span class="wlsa-alert-card__meta">
+                        <MudIcon Icon="@Icons.Material.Filled.Person"
+                                 Size="Size.Small"
+                                 aria-hidden="true" />
+                        @UserName
+                    </span>
+                }
+            </div>
+        </CardHeaderContent>
+    </MudCardHeader>
+    @if (!string.IsNullOrWhiteSpace(Description))
+    {
+        <MudCardContent>
+            <MudText Typo="Typo.body2">@Description</MudText>
+        </MudCardContent>
+    }
+    @if (Footer is not null)
+    {
+        <MudCardActions>
+            @Footer
+        </MudCardActions>
+    }
+</MudCard>
+
+<style>
+    .wlsa-alert-card {
+        position: relative;
+        border-left: 4px solid var(--wlsa-severity-color, transparent);
+        transition: box-shadow 0.2s ease;
+    }
+    .wlsa-alert-card--clickable {
+        cursor: pointer;
+    }
+    .wlsa-alert-card--clickable:hover {
+        box-shadow: var(--mud-elevation-4);
+    }
+    .wlsa-alert-card--clickable:focus-visible {
+        outline: 2px solid var(--mud-palette-primary);
+        outline-offset: 2px;
+    }
+    .wlsa-alert-card__header-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        width: 100%;
+    }
+    .wlsa-alert-card__title {
+        margin: 0;
+    }
+    .wlsa-alert-card__meta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        margin-top: 8px;
+        color: var(--mud-palette-text-secondary);
+        font-size: 0.75rem;
+    }
+    .wlsa-alert-card__meta {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+    }
+</style>
+
+@code {
+    /// <summary>Severity level. Drives the left-edge color stripe and badge.</summary>
+    [Parameter, EditorRequired]
+    public SeverityLevel Severity { get; set; } = SeverityLevel.Info;
+
+    /// <summary>Alert title (rule name, short description).</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>Optional descriptive sentence shown in the body of the card.</summary>
+    [Parameter]
+    public string? Description { get; set; }
+
+    /// <summary>Detection timestamp. Displayed as relative time with absolute ISO tooltip.</summary>
+    [Parameter]
+    public DateTimeOffset? DetectedAt { get; set; }
+
+    /// <summary>Source computer hostname.</summary>
+    [Parameter]
+    public string? ComputerName { get; set; }
+
+    /// <summary>Acting user name.</summary>
+    [Parameter]
+    public string? UserName { get; set; }
+
+    /// <summary>Optional footer slot for action buttons or expanded detail.</summary>
+    [Parameter]
+    public RenderFragment? Footer { get; set; }
+
+    /// <summary>If true, severity colors use the dark-mode variant.</summary>
+    [Parameter]
+    public bool IsDarkMode { get; set; }
+
+    /// <summary>Click handler. When set, the card becomes keyboard-focusable.</summary>
+    [Parameter]
+    public EventCallback OnClick { get; set; }
+
+    private string CardClass
+        => OnClick.HasDelegate
+            ? "wlsa-alert-card wlsa-alert-card--clickable"
+            : "wlsa-alert-card";
+
+    private string CardStyle
+        => $"--wlsa-severity-color: {WlsaPalette.SeverityColor(Severity, IsDarkMode)};";
+
+    private string AriaLabel
+        => $"{Severity.ToJapaneseLabel()} アラート: {Title}";
+
+    private string RelativeTime
+    {
+        get
+        {
+            if (DetectedAt is null) return string.Empty;
+            var diff = DateTimeOffset.Now - DetectedAt.Value;
+            if (diff.TotalSeconds < 60) return "たった今";
+            if (diff.TotalMinutes < 60) return $"{(int)diff.TotalMinutes}分前";
+            if (diff.TotalHours < 24) return $"{(int)diff.TotalHours}時間前";
+            if (diff.TotalDays < 30) return $"{(int)diff.TotalDays}日前";
+            return DetectedAt.Value.ToString("yyyy/MM/dd");
+        }
+    }
+
+    private async Task HandleClick()
+    {
+        if (OnClick.HasDelegate)
+        {
+            await OnClick.InvokeAsync();
+        }
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (!OnClick.HasDelegate) return;
+        if (e.Key == "Enter" || e.Key == " ")
+        {
+            await OnClick.InvokeAsync();
+        }
+    }
+}

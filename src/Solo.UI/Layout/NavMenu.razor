@@ -1,0 +1,19 @@
+@* Solo navigation. Phase C-4 enables the full route set: Home, Analyze,
+   Jobs (history), and About. The MudDivider visually separates utility
+   pages from the operational workflow above it. *@
+
+<MudNavMenu>
+    <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">
+        ホーム
+    </MudNavLink>
+    <MudNavLink Href="/analyze" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.UploadFile">
+        PC 診断 / 解析
+    </MudNavLink>
+    <MudNavLink Href="/jobs" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.History">
+        解析履歴
+    </MudNavLink>
+    <MudDivider Class="my-2" />
+    <MudNavLink Href="/about" Match="NavLinkMatch.Prefix" Icon="@Icons.Material.Filled.Info">
+        バージョン情報
+    </MudNavLink>
+</MudNavMenu>

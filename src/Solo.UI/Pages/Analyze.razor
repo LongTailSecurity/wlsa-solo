@@ -1,0 +1,318 @@
+@page "/analyze"
+@layout MainLayout
+@implements IDisposable
+@inject IFilePickerService Picker
+@inject IAnalysisJobRunner Runner
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+
+<PageTitle>PC 診断・EVTX 解析 - WLSA Solo</PageTitle>
+
+<MudStack Spacing="5">
+    <MudStack Spacing="1">
+        <MudText Typo="Typo.h4">PC セキュリティ診断 / EVTX 解析</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Default">
+            この PC のイベントログをワンクリックで自動診断するか、外部の .evtx ファイルを選んで解析できます。
+        </MudText>
+    </MudStack>
+
+    @* ワンクリック自動診断（主役カード） *@
+    <MudPaper Outlined="true" Class="pa-6">
+        <MudGrid AlignItems="AlignItems.Center" Spacing="3">
+            <MudItem xs="12" md="8">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3">
+                    <MudIcon Icon="@Icons.Material.Filled.Security"
+                             Color="Color.Primary"
+                             Style="font-size: 48px;" />
+                    <MudStack Spacing="1">
+                        <MudText Typo="Typo.h6">この PC のログをワンクリック診断</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Default">
+                            Windows の主要イベントログ（Security / System / PowerShell / Defender / Sysmon）を自動取得して診断します。
+                        </MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            ※ Security / Sysmon ログも含めて完全診断するには、WLSA Solo を右クリック →「管理者として実行」で起動してください。
+                        </MudText>
+                    </MudStack>
+                </MudStack>
+            </MudItem>
+            <MudItem xs="12" md="4" Class="d-flex justify-end">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Large"
+                           StartIcon="@Icons.Material.Filled.PlayArrow"
+                           Disabled="@_isRunning"
+                           FullWidth="true"
+                           OnClick="OnLocalScanClicked">
+                    この PC を今すぐ診断
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudPaper>
+
+    @* 外部 .evtx ファイル指定（フォレンジック向け） *@
+    <MudPaper Outlined="true"
+              Class="pa-6 d-flex flex-column align-center justify-center"
+              Style="border-style: dashed; min-height: 200px;">
+        @if (string.IsNullOrEmpty(_selectedFile))
+        {
+            <MudIcon Icon="@Icons.Material.Filled.UploadFile"
+                     Color="Color.Secondary"
+                     Style="font-size: 44px;" />
+            <MudText Typo="Typo.subtitle1" Class="mt-3">または外部の .evtx ファイルを指定して解析</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1">
+                別PCから取得した Windows イベントログ (.evtx) がある場合にご利用ください
+            </MudText>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.FolderOpen"
+                       Class="mt-4"
+                       Disabled="@_isRunning"
+                       OnClick="OnPickClicked">
+                ファイルを選択
+            </MudButton>
+        }
+        else
+        {
+            <MudIcon Icon="@Icons.Material.Filled.InsertDriveFile"
+                     Color="Color.Success"
+                     Style="font-size: 48px;" />
+            <MudText Typo="Typo.h6" Class="mt-2">@System.IO.Path.GetFileName(_selectedFile)</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Default" Class="mt-1">
+                @_selectedFile
+            </MudText>
+            <MudText Typo="Typo.body2" Color="Color.Default" Class="mt-1">
+                サイズ: @_fileSizeText
+            </MudText>
+            <MudStack Row="true" Spacing="2" Class="mt-4">
+                <MudButton Variant="Variant.Outlined"
+                           StartIcon="@Icons.Material.Filled.Replay"
+                           Disabled="@_isRunning"
+                           OnClick="OnPickClicked">
+                    別のファイルを選ぶ
+                </MudButton>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.PlayArrow"
+                           Disabled="@_isRunning"
+                           OnClick="OnRunClicked">
+                    選択ファイルを解析
+                </MudButton>
+            </MudStack>
+        }
+    </MudPaper>
+
+    <MudPaper Class="pa-4" Outlined="true">
+        <MudStack Row="true" AlignItems="AlignItems.Center">
+            <MudIcon Icon="@Icons.Material.Filled.Insights" />
+            <MudStack Spacing="0">
+                <MudText Typo="Typo.subtitle2">AI による不審な挙動の追加チェック（推奨）</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Default">
+                    ルール検知に加え、学習済み AI モデルで普段と異なる挙動や危険度を自動評価します。
+                </MudText>
+            </MudStack>
+            <MudSpacer />
+            <MudSwitch T="bool" @bind-Value="_enableMl"
+                       Color="Color.Primary"
+                       Disabled="@_isRunning" />
+        </MudStack>
+    </MudPaper>
+
+    @if (_isRunning)
+    {
+        <MudPaper Class="pa-4" Outlined="true">
+            <MudStack Spacing="3">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudProgressCircular Indeterminate="true" Size="Size.Small" />
+                    <MudText Typo="Typo.subtitle1">解析中...</MudText>
+                    <MudSpacer />
+                    <MudText Typo="Typo.caption" Color="Color.Default">@CurrentStageLabel</MudText>
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Error"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Cancel"
+                               OnClick="OnCancelClicked">
+                        中止
+                    </MudButton>
+                </MudStack>
+                <MudProgressLinear Color="Color.Primary" Indeterminate="true" />
+                @if (!string.IsNullOrEmpty(_progress?.Message))
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Default">@_progress.Message</MudText>
+                }
+            </MudStack>
+        </MudPaper>
+    }
+</MudStack>
+
+@code {
+    private string? _selectedFile;
+    private string _fileSizeText = "-";
+    private bool _enableMl = true;
+    private bool _isRunning;
+    private AnalysisProgressEvent? _progress;
+    private CancellationTokenSource? _cts;
+
+    protected override void OnInitialized()
+    {
+        Runner.ProgressChanged += OnProgress;
+    }
+
+    public void Dispose()
+    {
+        Runner.ProgressChanged -= OnProgress;
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+
+    private async Task OnLocalScanClicked()
+    {
+        if (_isRunning)
+        {
+            return;
+        }
+
+        _isRunning = true;
+        _progress = new AnalysisProgressEvent { Stage = "initializing", Message = "この PC のログを収集中..." };
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+
+        try
+        {
+            var outcome = await Runner.RunLocalPcScanAsync(_enableMl, _cts.Token);
+            if (outcome.Result is null)
+            {
+                Snackbar.Add(
+                    $"診断に失敗しました: {outcome.ErrorMessage ?? _progress?.Message ?? "不明なエラー"}",
+                    MudBlazor.Severity.Error);
+                return;
+            }
+
+            if (outcome.SkippedForPermission.Count > 0)
+            {
+                Snackbar.Add(
+                    $"診断完了（{outcome.Result.Detections.Count} 件検出）。※ {string.Join(", ", outcome.SkippedForPermission)} は権限不足のためスキップされました。完全診断するには「管理者として実行」してください。",
+                    MudBlazor.Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add(
+                    $"PC 診断完了（対象: {string.Join(", ", outcome.ScannedLogs)}）: {outcome.Result.Detections.Count} 件の検出 ({outcome.Result.Elapsed.TotalSeconds:F1} 秒)",
+                    MudBlazor.Severity.Success);
+            }
+
+            Nav.NavigateTo($"/result/{outcome.Result.JobId}");
+        }
+        catch (OperationCanceledException)
+        {
+            Snackbar.Add("診断を中止しました。", MudBlazor.Severity.Info);
+        }
+        finally
+        {
+            _isRunning = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task OnPickClicked()
+    {
+        var picked = await Picker.PickEvtxAsync();
+        if (string.IsNullOrEmpty(picked))
+        {
+            return;
+        }
+
+        if (!picked.EndsWith(".evtx", StringComparison.OrdinalIgnoreCase))
+        {
+            Snackbar.Add(".evtx 拡張子のファイルのみ対応しています。", MudBlazor.Severity.Warning);
+            return;
+        }
+
+        if (!System.IO.File.Exists(picked))
+        {
+            Snackbar.Add("選択したファイルが見つかりません。", MudBlazor.Severity.Error);
+            return;
+        }
+
+        _selectedFile = picked;
+        try
+        {
+            var size = new System.IO.FileInfo(picked).Length;
+            _fileSizeText = FormatBytes(size);
+        }
+        catch
+        {
+            _fileSizeText = "(不明)";
+        }
+    }
+
+    private async Task OnRunClicked()
+    {
+        if (string.IsNullOrEmpty(_selectedFile) || _isRunning)
+        {
+            return;
+        }
+
+        _isRunning = true;
+        _progress = new AnalysisProgressEvent { Stage = "initializing", Message = "開始中..." };
+        _cts?.Dispose();
+        _cts = new CancellationTokenSource();
+
+        try
+        {
+            var result = await Runner.RunAsync(_selectedFile, _enableMl, _cts.Token);
+            if (result is null)
+            {
+                Snackbar.Add($"解析に失敗しました: {_progress?.Message ?? "不明なエラー"}", MudBlazor.Severity.Error);
+                return;
+            }
+
+            Snackbar.Add(
+                $"解析完了: {result.Detections.Count} 件の検出 ({result.Elapsed.TotalSeconds:F1} 秒)",
+                MudBlazor.Severity.Success);
+            Nav.NavigateTo($"/result/{result.JobId}");
+        }
+        catch (OperationCanceledException)
+        {
+            Snackbar.Add("解析を中止しました。", MudBlazor.Severity.Info);
+        }
+        finally
+        {
+            _isRunning = false;
+            StateHasChanged();
+        }
+    }
+
+    private void OnCancelClicked()
+    {
+        _cts?.Cancel();
+    }
+
+    private async void OnProgress(object? sender, AnalysisProgressEvent evt)
+    {
+        _progress = evt;
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private string CurrentStageLabel => _progress?.Stage switch
+    {
+        "initializing" => "初期化",
+        "parsing" => "パース",
+        "analyzing" => "ルール評価",
+        "scoring" => "ML 推論",
+        "saving" => "保存",
+        "done" => "完了",
+        "failed" => "失敗",
+        _ => "-",
+    };
+
+    private static string FormatBytes(long bytes)
+    {
+        const double kb = 1024;
+        const double mb = kb * 1024;
+        const double gb = mb * 1024;
+        if (bytes >= gb) return $"{bytes / gb:F2} GB";
+        if (bytes >= mb) return $"{bytes / mb:F2} MB";
+        if (bytes >= kb) return $"{bytes / kb:F2} KB";
+        return $"{bytes} B";
+    }
+}

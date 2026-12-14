@@ -1,0 +1,51 @@
+@*
+    FieldRow: simple "Label / Value" two-line block used in detail panels.
+*@
+
+<div class="wlsa-field-row">
+    <div class="wlsa-field-row__label">@Label</div>
+    <div class="wlsa-field-row__value">
+        @if (ChildContent is not null)
+        {
+            @ChildContent
+        }
+        else
+        {
+            @Value
+        }
+    </div>
+</div>
+
+<style>
+    .wlsa-field-row {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 4px 0;
+    }
+    .wlsa-field-row__label {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--mud-palette-text-secondary);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+    .wlsa-field-row__value {
+        font-size: 0.9rem;
+        color: var(--mud-palette-text-primary);
+    }
+</style>
+
+@code {
+    /// <summary>Field name shown above the value.</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>Rendered value content.</summary>
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>Plain text value used when ChildContent is not provided.</summary>
+    [Parameter]
+    public string? Value { get; set; }
+}

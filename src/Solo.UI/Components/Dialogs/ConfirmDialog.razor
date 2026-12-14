@@ -1,0 +1,30 @@
+@*
+    ConfirmDialog: minimal yes/no confirmation. Used by destructive actions
+    (delete job, etc.) so the user has one explicit checkpoint before
+    irreversible work happens. Mirrors the MudBlazor "MessageBox" idiom.
+*@
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body1">@ContentText</MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">キャンセル</MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="@Color"
+                   OnClick="Confirm">
+            @ButtonText
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public string ContentText { get; set; } = "この操作を実行しますか?";
+    [Parameter] public string ButtonText { get; set; } = "OK";
+    [Parameter] public Color Color { get; set; } = Color.Primary;
+
+    private void Cancel() => MudDialog.Cancel();
+    private void Confirm() => MudDialog.Close(DialogResult.Ok(true));
+}

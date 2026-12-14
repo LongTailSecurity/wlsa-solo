@@ -1,0 +1,197 @@
+@*
+    DetectionDetailDialog: full-detail view for a single Detection.
+    Shows the rule metadata, MITRE techniques (with tooltip), all four ML
+    sub-scores, and the entire Evidence bag (key/value rows).
+*@
+@inject AlertExplanationProvider Explanations
+
+<MudDialog>
+    <DialogContent>
+        @if (Detection is null)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                検出データがありません。
+            </MudText>
+        }
+        else
+        {
+            <AlertExplanationPanel Explanation="@_explanation" />
+
+            <MudGrid Spacing="2">
+                <MudItem xs="12" sm="4">
+                    <FieldRow Label="重要度">
+                        <SeverityBadge Severity="@MapSeverity(Detection.Severity)" />
+                    </FieldRow>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <FieldRow Label="ルール ID">
+                        <code>@Detection.RuleId</code>
+                    </FieldRow>
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <FieldRow Label="EventID">
+                        <MudText Typo="Typo.body2">@Detection.EventId</MudText>
+                    </FieldRow>
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <FieldRow Label="検出時刻 (Local)">
+                        <MudText Typo="Typo.body2">
+                            @Detection.DetectedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")
+                        </MudText>
+                    </FieldRow>
+                </MudItem>
+                <MudItem xs="12" sm="3">
+                    <FieldRow Label="ホスト">
+                        <MudText Typo="Typo.body2">@(Detection.ComputerName ?? "-")</MudText>
+                    </FieldRow>
+                </MudItem>
+                <MudItem xs="12" sm="3">
+                    <FieldRow Label="ユーザー">
+                        <MudText Typo="Typo.body2">@(Detection.UserName ?? "-")</MudText>
+                    </FieldRow>
+                </MudItem>
+                <MudItem xs="12">
+                    <FieldRow Label="説明">
+                        <MudText Typo="Typo.body2">@Detection.Description</MudText>
+                    </FieldRow>
+                </MudItem>
+            </MudGrid>
+
+            <MudDivider Class="my-3" />
+
+            <MudText Typo="Typo.subtitle2" Class="mb-2">MITRE ATT&CK 技術</MudText>
+            @if (Detection.MitreTechniques.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">紐付けされた技術はありません。</MudText>
+            }
+            else
+            {
+                <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                    @foreach (var tech in Detection.MitreTechniques)
+                    {
+                        <MitreTacticChip TechniqueId="@tech" />
+                    }
+                </MudStack>
+            }
+
+            <MudDivider Class="my-3" />
+
+            <MudText Typo="Typo.subtitle2" Class="mb-2">ML スコア</MudText>
+            @if (MlScore is null)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">
+                    この検出には ML スコアがありません (ML 無効、またはモデル不在)。
+                </MudText>
+            }
+            else
+            {
+                <MudGrid Spacing="2">
+                    <MudItem xs="6" sm="4">
+                        <FieldRow Label="Anomaly (raw)">
+                            <MudText Typo="Typo.body2">@MlScore.AnomalyScore.ToString("F4")</MudText>
+                        </FieldRow>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <FieldRow Label="Behavior (raw)">
+                            <MudText Typo="Typo.body2">@MlScore.BehaviorScore.ToString("F4")</MudText>
+                        </FieldRow>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <FieldRow Label="Threat Label">
+                            <MudText Typo="Typo.body2">@(MlScore.ThreatLabel ?? "-")</MudText>
+                        </FieldRow>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <FieldRow Label="Threat Probability">
+                            <MudText Typo="Typo.body2">@MlScore.ThreatProbability.ToString("F4")</MudText>
+                        </FieldRow>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <FieldRow Label="Risk Score">
+                            <MudText Typo="Typo.body2">@MlScore.RiskScore.ToString("F4")</MudText>
+                        </FieldRow>
+                    </MudItem>
+                    <MudItem xs="6" sm="4">
+                        <FieldRow Label="Overall">
+                            <MlScoreBadge Score="@MlScore.OverallScore" Size="Size.Medium" />
+                        </FieldRow>
+                    </MudItem>
+                </MudGrid>
+            }
+
+            <MudDivider Class="my-3" />
+
+            <MudText Typo="Typo.subtitle2" Class="mb-2">Evidence</MudText>
+            @if (Detection.Evidence.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">追加の証拠はありません。</MudText>
+            }
+            else
+            {
+                <MudSimpleTable Dense="true" Hover="true" Bordered="false" Striped="true">
+                    <thead>
+                        <tr>
+                            <th style="width: 240px;">キー</th>
+                            <th>値</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var kv in Detection.Evidence.OrderBy(e => e.Key, StringComparer.Ordinal))
+                        {
+                            <tr>
+                                <td><code>@kv.Key</code></td>
+                                <td>
+                                    <MudText Typo="Typo.body2" Class="evidence-value">
+                                        @(kv.Value ?? "(null)")
+                                    </MudText>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Close">閉じる</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<style>
+    .evidence-value {
+        word-break: break-all;
+        white-space: pre-wrap;
+    }
+</style>
+
+@code {
+    [CascadingParameter] private MudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public Detection? Detection { get; set; }
+    [Parameter] public MlScore? MlScore { get; set; }
+
+    private AlertExplanation? _explanation;
+
+    protected override void OnParametersSet()
+    {
+        _explanation = Detection is null
+            ? null
+            : Explanations.Resolve(
+                Detection.RuleId,
+                Detection.MitreTechniques,
+                tactic: null,
+                MapSeverity(Detection.Severity));
+    }
+
+    private void Close() => MudDialog.Close(DialogResult.Ok(true));
+
+    private static SeverityLevel MapSeverity(DetectionSeverity sev) => sev switch
+    {
+        DetectionSeverity.Critical => SeverityLevel.Critical,
+        DetectionSeverity.High => SeverityLevel.High,
+        DetectionSeverity.Medium => SeverityLevel.Medium,
+        DetectionSeverity.Low => SeverityLevel.Low,
+        DetectionSeverity.Info => SeverityLevel.Info,
+        _ => SeverityLevel.Info,
+    };
+}

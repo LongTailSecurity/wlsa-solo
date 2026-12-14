@@ -1,0 +1,192 @@
+@page "/jobs"
+@layout MainLayout
+@inject ISoloDatabase Db
+@inject IDialogService Dialog
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject ILogger<Jobs> Logger
+
+<PageTitle>解析履歴 - WLSA Solo</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Row="true" AlignItems="AlignItems.Center">
+        <MudStack Spacing="1">
+            <MudText Typo="Typo.h4">解析履歴</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Default">
+                過去の EVTX 解析ジョブと検出結果を一覧します (最新 100 件)。
+            </MudText>
+        </MudStack>
+        <MudSpacer />
+        <MudButton Variant="Variant.Outlined"
+                   StartIcon="@Icons.Material.Filled.Refresh"
+                   OnClick="Reload">
+            更新
+        </MudButton>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => Nav.NavigateTo("/analyze"))">
+            新しい解析
+        </MudButton>
+    </MudStack>
+
+    @if (_loading)
+    {
+        <LoadingState Message="履歴を読み込み中..." />
+    }
+    else if (_jobs.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Filled.Inbox"
+                    Title="解析履歴がありません"
+                    Description="EVTX 解析を実行すると、ここに履歴が並びます。">
+            <Action>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.PlayArrow"
+                           OnClick="@(() => Nav.NavigateTo("/analyze"))">
+                    解析を開始
+                </MudButton>
+            </Action>
+        </EmptyState>
+    }
+    else
+    {
+        <MudPaper Outlined="true">
+            <MudTable T="AnalysisJob"
+                      Items="@_jobs"
+                      Hover="true"
+                      Dense="true"
+                      Striped="true">
+                <HeaderContent>
+                    <MudTh Style="width: 110px;">JobId</MudTh>
+                    <MudTh>ファイル</MudTh>
+                    <MudTh Style="width: 160px;">開始時刻</MudTh>
+                    <MudTh Style="width: 100px;">ステータス</MudTh>
+                    <MudTh Style="width: 110px; text-align: right;">レコード</MudTh>
+                    <MudTh Style="width: 100px;">検出</MudTh>
+                    <MudTh Style="width: 200px;">操作</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>
+                        <MudTooltip Text="@context.JobId">
+                            <code>@ShortenId(context.JobId)</code>
+                        </MudTooltip>
+                    </MudTd>
+                    <MudTd>
+                        <MudTooltip Text="@context.FilePath">
+                            <MudText Typo="Typo.body2">@System.IO.Path.GetFileName(context.FilePath)</MudText>
+                        </MudTooltip>
+                    </MudTd>
+                    <MudTd>
+                        <MudText Typo="Typo.caption">
+                            @context.StartedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm")
+                        </MudText>
+                    </MudTd>
+                    <MudTd>
+                        <MudChip Size="Size.Small" Color="@StatusColor(context.Status)">
+                            @StatusLabel(context.Status)
+                        </MudChip>
+                    </MudTd>
+                    <MudTd Style="text-align: right;">@context.RecordsParsed.ToString("N0")</MudTd>
+                    <MudTd>@context.DetectionCount.ToString("N0")</MudTd>
+                    <MudTd>
+                        <MudStack Row="true" Spacing="1">
+                            <MudButton Variant="Variant.Outlined"
+                                       Size="Size.Small"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Visibility"
+                                       OnClick="@(() => Nav.NavigateTo($"/result/{context.JobId}"))">
+                                結果
+                            </MudButton>
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                                           Size="Size.Small"
+                                           Color="Color.Error"
+                                           OnClick="@(() => OnDelete(context))" />
+                        </MudStack>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudPaper>
+    }
+</MudStack>
+
+@code {
+    private bool _loading = true;
+    private IReadOnlyList<AnalysisJob> _jobs = Array.Empty<AnalysisJob>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Reload();
+    }
+
+    private async Task Reload()
+    {
+        _loading = true;
+        StateHasChanged();
+        try
+        {
+            await Db.EnsureSchemaAsync(CancellationToken.None);
+            _jobs = await Db.ListAnalysisJobsAsync(limit: 100, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load job list");
+            Snackbar.Add($"履歴の読み込みに失敗しました: {ex.Message}", MudBlazor.Severity.Error);
+            _jobs = Array.Empty<AnalysisJob>();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnDelete(AnalysisJob job)
+    {
+        var parameters = new DialogParameters
+        {
+            ["ContentText"] = $"ジョブ '{System.IO.Path.GetFileName(job.FilePath)}' を削除します。よろしいですか?",
+            ["ButtonText"] = "削除",
+            ["Color"] = Color.Error,
+        };
+
+        var options = new DialogOptions { CloseButton = true, MaxWidth = MaxWidth.ExtraSmall };
+
+        var dialogRef = await Dialog.ShowAsync<ConfirmDialog>("削除の確認", parameters, options);
+        var result = await dialogRef.Result;
+        if (result is null || result.Canceled)
+        {
+            return;
+        }
+
+        try
+        {
+            await Db.DeleteAnalysisJobAsync(job.JobId, CancellationToken.None);
+            Snackbar.Add("ジョブを削除しました", MudBlazor.Severity.Success);
+            await Reload();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to delete job {JobId}", job.JobId);
+            Snackbar.Add($"削除に失敗しました: {ex.Message}", MudBlazor.Severity.Error);
+        }
+    }
+
+    private static string ShortenId(string id) =>
+        id.Length <= 8 ? id : id[..8];
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "completed" => "完了",
+        "running" => "実行中",
+        "failed" => "失敗",
+        _ => status,
+    };
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "completed" => Color.Success,
+        "running" => Color.Info,
+        "failed" => Color.Error,
+        _ => Color.Default,
+    };
+}

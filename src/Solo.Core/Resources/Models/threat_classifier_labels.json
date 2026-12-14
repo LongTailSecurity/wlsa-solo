@@ -1,0 +1,10 @@
+[
+  "Command and Control",
+  "Credential Access",
+  "Defense Evasion",
+  "Discovery",
+  "Execution",
+  "Lateral Movement",
+  "Persistence",
+  "Privilege Escalation"
+]

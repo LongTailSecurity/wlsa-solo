@@ -1,0 +1,353 @@
+@page "/result/{JobId}"
+@layout MainLayout
+@inject ISoloDatabase Db
+@inject ICsvExporter Csv
+@inject IFilePickerService Picker
+@inject IDialogService Dialog
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject PdfReportService Pdf
+@inject ILogger<Result> Logger
+
+<PageTitle>解析結果 - WLSA Solo</PageTitle>
+
+@if (_loading)
+{
+    <LoadingState Message="解析結果を読み込み中..." />
+}
+else if (_job is null)
+{
+    <EmptyState Icon="@Icons.Material.Filled.SearchOff"
+                Title="ジョブが見つかりません"
+                Description="指定された解析ジョブは存在しないか、削除されました。">
+        <Action>
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.History"
+                       OnClick="@(() => Nav.NavigateTo("/jobs"))">
+                解析履歴へ戻る
+            </MudButton>
+        </Action>
+    </EmptyState>
+}
+else
+{
+    <MudStack Spacing="4">
+        <MudStack Row="true" AlignItems="AlignItems.Center">
+            <MudStack Spacing="1">
+                <MudText Typo="Typo.h5">@System.IO.Path.GetFileName(_job.FilePath)</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Default">
+                    @_job.StartedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")
+                    @($" (経過 {_job.Elapsed.TotalSeconds:F1} 秒)")
+                </MudText>
+            </MudStack>
+            <MudSpacer />
+            <MudButton Variant="Variant.Outlined"
+                       StartIcon="@Icons.Material.Filled.TableView"
+                       OnClick="OnExportCsv"
+                       Disabled="@(_detections.Count == 0)">
+                CSV エクスポート
+            </MudButton>
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.PictureAsPdf"
+                       OnClick="OnExportPdf"
+                       Disabled="@(_detections.Count == 0 || _generatingPdf)">
+                @(_generatingPdf ? "PDF 生成中..." : "PDF レポート")
+            </MudButton>
+        </MudStack>
+
+        <MudGrid Spacing="3">
+            <MudItem xs="12" sm="6" md="3">
+                <StatCard Label="解析レコード数"
+                          Value="@_job.RecordsParsed.ToString("N0")"
+                          Icon="@Icons.Material.Filled.Description"
+                          IconColor="Color.Default" />
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <StatCard Label="検出件数"
+                          Value="@_detections.Count.ToString("N0")"
+                          Icon="@Icons.Material.Filled.Warning"
+                          IconColor="Color.Warning" />
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <StatCard Label="クリティカル"
+                          Value="@_criticalCount.ToString("N0")"
+                          Icon="@Icons.Material.Filled.Error"
+                          IconColor="Color.Error" />
+            </MudItem>
+            <MudItem xs="12" sm="6" md="3">
+                <StatCard Label="検出された攻撃手口"
+                          Value="@_uniqueMitreCount.ToString("N0")"
+                          Icon="@Icons.Material.Filled.AccountTree"
+                          IconColor="Color.Primary" />
+            </MudItem>
+        </MudGrid>
+
+        <MudPaper Class="pa-4" Outlined="true">
+            <MudGrid Spacing="2" AlignItems="AlignItems.End">
+                <MudItem xs="12" md="4">
+                    <MudText Typo="Typo.subtitle2" Class="mb-2">重要度フィルタ</MudText>
+                    <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                        @foreach (var sev in AllSeverities)
+                        {
+                            <MudCheckBox T="bool"
+                                         Value="@_severityFilter[sev]"
+                                         ValueChanged="@(v => OnSeverityChanged(sev, v))"
+                                         Color="Color.Primary"
+                                         Size="Size.Small"
+                                         Label="@SeverityLabel(sev)" />
+                        }
+                    </MudStack>
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudTextField T="string"
+                                  @bind-Value="_ruleIdFilter"
+                                  Label="ルール ID 絞り込み"
+                                  Placeholder="例: BRUTE_FORCE_4625"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Clearable="true"
+                                  Immediate="true" />
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudText Typo="Typo.subtitle2" Class="mb-1">AI 危険度スコアの下限: @_mlThreshold.ToString("F2")</MudText>
+                    <MudSlider T="double"
+                               @bind-Value="_mlThreshold"
+                               Min="0.0"
+                               Max="1.0"
+                               Step="0.05"
+                               Color="Color.Primary" />
+                </MudItem>
+            </MudGrid>
+        </MudPaper>
+
+        @if (_detections.Count == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Filled.CheckCircle"
+                        Title="検出はありません"
+                        Description="このジョブではルール / ML どちらでも脅威が検出されませんでした。" />
+        }
+        else if (FilteredDetections.Count == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Filled.FilterAltOff"
+                        Title="フィルタ条件に一致する検出がありません"
+                        Description="重要度・ルール ID・ML スコアの条件を緩めてください。" />
+        }
+        else
+        {
+            <MudPaper Outlined="true">
+                <MudTable T="Detection"
+                          Items="@FilteredDetections"
+                          Hover="true"
+                          Dense="true"
+                          Striped="true"
+                          OnRowClick="@(args => OpenDetail(args.Item))"
+                          RowStyle="cursor: pointer;">
+                    <HeaderContent>
+                        <MudTh Style="width: 110px;">重要度</MudTh>
+                        <MudTh>ルール</MudTh>
+                        <MudTh Style="width: 80px;">EID</MudTh>
+                        <MudTh Style="width: 150px;">検出時刻 (Local)</MudTh>
+                        <MudTh>ホスト / ユーザー</MudTh>
+                        <MudTh>MITRE</MudTh>
+                        <MudTh Style="width: 90px;">ML</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd><SeverityBadge Severity="@MapSeverity(context.Severity)" /></MudTd>
+                        <MudTd><code>@context.RuleId</code></MudTd>
+                        <MudTd>@context.EventId</MudTd>
+                        <MudTd>
+                            <MudText Typo="Typo.caption">
+                                @context.DetectedAt.LocalDateTime.ToString("MM-dd HH:mm:ss")
+                            </MudText>
+                        </MudTd>
+                        <MudTd>
+                            <MudText Typo="Typo.caption">
+                                @(context.ComputerName ?? "-") / @(context.UserName ?? "-")
+                            </MudText>
+                        </MudTd>
+                        <MudTd>
+                            <MudStack Row="true" Spacing="1" Wrap="Wrap.Wrap">
+                                @foreach (var t in context.MitreTechniques.Take(3))
+                                {
+                                    <MitreTacticChip TechniqueId="@t" />
+                                }
+                                @if (context.MitreTechniques.Count > 3)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Default">
+                                        +@(context.MitreTechniques.Count - 3)
+                                    </MudText>
+                                }
+                            </MudStack>
+                        </MudTd>
+                        <MudTd>
+                            <MlScoreBadge Score="@(GetOverall(context))" />
+                        </MudTd>
+                    </RowTemplate>
+                    <PagerContent>
+                        <MudTablePager PageSizeOptions="@(new[] { 25, 50, 100 })" />
+                    </PagerContent>
+                </MudTable>
+            </MudPaper>
+        }
+    </MudStack>
+}
+
+@code {
+    [Parameter] public string JobId { get; set; } = string.Empty;
+
+    private static readonly DetectionSeverity[] AllSeverities = new[]
+    {
+        DetectionSeverity.Critical, DetectionSeverity.High,
+        DetectionSeverity.Medium, DetectionSeverity.Low, DetectionSeverity.Info,
+    };
+
+    private bool _loading = true;
+    private bool _generatingPdf;
+    private AnalysisJob? _job;
+    private IReadOnlyList<Detection> _detections = Array.Empty<Detection>();
+    private IReadOnlyDictionary<string, MlScore> _mlScores =
+        new Dictionary<string, MlScore>(StringComparer.Ordinal);
+    private int _criticalCount;
+    private int _uniqueMitreCount;
+
+    private readonly Dictionary<DetectionSeverity, bool> _severityFilter =
+        new()
+        {
+            [DetectionSeverity.Critical] = true,
+            [DetectionSeverity.High] = true,
+            [DetectionSeverity.Medium] = true,
+            [DetectionSeverity.Low] = true,
+            [DetectionSeverity.Info] = true,
+        };
+
+    private string _ruleIdFilter = string.Empty;
+    private double _mlThreshold;
+
+    private List<Detection> FilteredDetections => _detections
+        .Where(d => _severityFilter.TryGetValue(d.Severity, out var on) && on)
+        .Where(d => string.IsNullOrEmpty(_ruleIdFilter)
+                    || d.RuleId.Contains(_ruleIdFilter, StringComparison.OrdinalIgnoreCase))
+        .Where(d => _mlThreshold <= 0.0 || (GetOverall(d) ?? 0.0) >= _mlThreshold)
+        .OrderByDescending(d => (int)d.Severity)
+        .ThenByDescending(d => d.DetectedAt)
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _job = await Db.GetAnalysisJobAsync(JobId, CancellationToken.None);
+            if (_job is not null)
+            {
+                _detections = await Db.GetDetectionsAsync(JobId, CancellationToken.None);
+                _mlScores = await Db.GetMlScoresAsync(JobId, CancellationToken.None);
+                _criticalCount = _detections.Count(d => d.Severity == DetectionSeverity.Critical);
+                _uniqueMitreCount = _detections
+                    .SelectMany(d => d.MitreTechniques)
+                    .Distinct(StringComparer.Ordinal)
+                    .Count();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to load result for job {JobId}", JobId);
+            Snackbar.Add($"結果の読み込みに失敗しました: {ex.Message}", MudBlazor.Severity.Error);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnSeverityChanged(DetectionSeverity sev, bool value)
+    {
+        _severityFilter[sev] = value;
+        StateHasChanged();
+    }
+
+    private double? GetOverall(Detection d) =>
+        _mlScores.TryGetValue(d.DetectionId, out var s) ? s.OverallScore : null;
+
+    private async Task OpenDetail(Detection d)
+    {
+        var parameters = new DialogParameters
+        {
+            ["Detection"] = d,
+            ["MlScore"] = _mlScores.TryGetValue(d.DetectionId, out var s) ? s : null,
+        };
+        var options = new DialogOptions
+        {
+            CloseButton = true,
+            FullWidth = true,
+            MaxWidth = MaxWidth.Medium,
+        };
+        await Dialog.ShowAsync<DetectionDetailDialog>(d.RuleId, parameters, options);
+    }
+
+    private async Task OnExportCsv()
+    {
+        if (_job is null) return;
+        var defaultName = $"{System.IO.Path.GetFileNameWithoutExtension(_job.FilePath)}_detections.csv";
+        var path = await Picker.PickSaveLocationAsync(defaultName, "CSV (*.csv)|*.csv");
+        if (string.IsNullOrEmpty(path)) return;
+
+        try
+        {
+            var rows = await Csv.ExportAsync(_detections, path, CancellationToken.None);
+            Snackbar.Add($"CSV を保存しました: {rows} 行", MudBlazor.Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "CSV export failed");
+            Snackbar.Add($"CSV 保存に失敗しました: {ex.Message}", MudBlazor.Severity.Error);
+        }
+    }
+
+    private async Task OnExportPdf()
+    {
+        if (_job is null) return;
+        var defaultName = $"{System.IO.Path.GetFileNameWithoutExtension(_job.FilePath)}_report.pdf";
+        var path = await Picker.PickSaveLocationAsync(defaultName, "PDF (*.pdf)|*.pdf");
+        if (string.IsNullOrEmpty(path)) return;
+
+        _generatingPdf = true;
+        StateHasChanged();
+        try
+        {
+            var bytes = await Pdf.GenerateAsync(_job, _detections, _mlScores, CancellationToken.None);
+            await System.IO.File.WriteAllBytesAsync(path, bytes);
+            Snackbar.Add($"PDF レポートを保存しました ({bytes.Length / 1024} KB)", MudBlazor.Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "PDF export failed");
+            Snackbar.Add($"PDF 生成に失敗しました: {ex.Message}", MudBlazor.Severity.Error);
+        }
+        finally
+        {
+            _generatingPdf = false;
+            StateHasChanged();
+        }
+    }
+
+    private static SeverityLevel MapSeverity(DetectionSeverity sev) => sev switch
+    {
+        DetectionSeverity.Critical => SeverityLevel.Critical,
+        DetectionSeverity.High => SeverityLevel.High,
+        DetectionSeverity.Medium => SeverityLevel.Medium,
+        DetectionSeverity.Low => SeverityLevel.Low,
+        DetectionSeverity.Info => SeverityLevel.Info,
+        _ => SeverityLevel.Info,
+    };
+
+    private static string SeverityLabel(DetectionSeverity sev) => sev switch
+    {
+        DetectionSeverity.Critical => "Critical",
+        DetectionSeverity.High => "High",
+        DetectionSeverity.Medium => "Medium",
+        DetectionSeverity.Low => "Low",
+        DetectionSeverity.Info => "Info",
+        _ => "?",
+    };
+}

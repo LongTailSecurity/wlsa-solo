@@ -1,0 +1,168 @@
+@page "/about"
+@layout MainLayout
+@inject IThreatModelInference Ml
+
+<PageTitle>バージョン情報 - WLSA Solo</PageTitle>
+
+<MudStack Spacing="4">
+    <MudStack Spacing="1">
+        <MudText Typo="Typo.h4">バージョン情報</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Default">
+            WLSA Solo の構成・依存関係・ライセンスについて
+        </MudText>
+    </MudStack>
+
+    <MudGrid Spacing="3">
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4 h-100" Outlined="true">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.Info" Color="Color.Primary" />
+                    <MudText Typo="Typo.h6">WLSA Solo について</MudText>
+                </MudStack>
+                <MudDivider Class="my-2" />
+                <MudText Typo="Typo.body2" Class="mb-3">
+                    Windows イベントログ (.evtx) をオフラインで解析する
+                    フォレンジック / セキュリティ診断ツールです。
+                    MITRE ATT&amp;CK ベースの検出ルールと ONNX 機械学習モデルを内蔵し、
+                    インストール不要で動作します。
+                </MudText>
+                <FieldRow Label="バージョン">
+                    <MudText Typo="Typo.body2">v@(BuildVersion)</MudText>
+                </FieldRow>
+                <FieldRow Label="ビルド日時">
+                    <MudText Typo="Typo.body2">@BuildDateText</MudText>
+                </FieldRow>
+                <FieldRow Label="ターゲット">
+                    <MudText Typo="Typo.body2">.NET 8 (Windows x64)</MudText>
+                </FieldRow>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4 h-100" Outlined="true">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@(Ml.IsAvailable ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Warning)"
+                             Color="@(Ml.IsAvailable ? Color.Success : Color.Warning)" />
+                    <MudText Typo="Typo.h6">ML 推論</MudText>
+                </MudStack>
+                <MudDivider Class="my-2" />
+                @if (Ml.IsAvailable)
+                {
+                    <MudAlert Severity="MudBlazor.Severity.Success" Class="mb-3" Variant="Variant.Outlined">
+                        4 つの ONNX モデル (anomaly / behavior / threat / risk) が稼働中です。
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudAlert Severity="MudBlazor.Severity.Warning" Class="mb-3" Variant="Variant.Outlined">
+                        ONNX モデルが見つかりません。ルールベース解析のみで動作します。
+                    </MudAlert>
+                }
+                <FieldRow Label="モデル種別">
+                    <MudText Typo="Typo.body2">
+                        IsolationForest x2 / RandomForestClassifier / GradientBoostingRegressor
+                    </MudText>
+                </FieldRow>
+                <FieldRow Label="ランタイム">
+                    <MudText Typo="Typo.body2">Microsoft.ML.OnnxRuntime 1.20.1</MudText>
+                </FieldRow>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4 h-100" Outlined="true">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.Code" Color="Color.Primary" />
+                    <MudText Typo="Typo.h6">技術スタック</MudText>
+                </MudStack>
+                <MudDivider Class="my-2" />
+                <MudList T="string" Dense="true">
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.DesktopWindows">
+                        .NET 8 + WPF (BlazorWebView)
+                    </MudListItem>
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.Web">
+                        Microsoft.AspNetCore.Components.WebView.Wpf 8.0.10
+                    </MudListItem>
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.Palette">
+                        MudBlazor 6.21.0
+                    </MudListItem>
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.Memory">
+                        Microsoft.ML.OnnxRuntime 1.20.1
+                    </MudListItem>
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.Description">
+                        Evtx (Eric Zimmerman) 1.5.2
+                    </MudListItem>
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.Storage">
+                        Microsoft.Data.Sqlite 8.0.10 + Dapper 2.1.35
+                    </MudListItem>
+                    <MudListItem T="string" Icon="@Icons.Material.Filled.PictureAsPdf">
+                        QuestPDF 2024.12 (Community License)
+                    </MudListItem>
+                </MudList>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4 h-100" Outlined="true">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.AccountTree" Color="Color.Primary" />
+                    <MudText Typo="Typo.h6">MITRE ATT&CK カバレッジ</MudText>
+                </MudStack>
+                <MudDivider Class="my-2" />
+                <MudText Typo="Typo.body2" Class="mb-3">
+                    Solo.Core はカタログ全体から
+                    <strong>@MitreCount</strong>
+                    技術を直接マッピングします。
+                </MudText>
+                <MudStack Spacing="1">
+                    @foreach (var tactic in MitreByTactic)
+                    {
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <MudText Typo="Typo.caption" Style="min-width: 160px;">@tactic.Key</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Default">@tactic.Count() 件</MudText>
+                        </MudStack>
+                    }
+                </MudStack>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4" Outlined="true">
+                <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                    <MudIcon Icon="@Icons.Material.Filled.Gavel" Color="Color.Primary" />
+                    <MudText Typo="Typo.h6">ライセンスとサポート</MudText>
+                </MudStack>
+                <MudDivider Class="my-2" />
+                <MudText Typo="Typo.body2" Class="mb-2">
+                    WLSA Solo は <strong>MIT License</strong> で公開されている OSS です（現在デモ・ベータ版として公開中）。
+                    機能要望や誤検知のご報告など、ぜひ GitHub Issues までお寄せください。
+                </MudText>
+                <MudStack Spacing="1" Class="mb-3">
+                    <MudLink Href="https://github.com/LongTailSecurity/wlsa-solo" Target="_blank">
+                        <MudIcon Icon="@Icons.Custom.Brands.GitHub" Size="Size.Small" Class="me-1" />
+                        GitHub リポジトリ (LongTailSecurity/wlsa-solo)
+                    </MudLink>
+                    <MudLink Href="https://github.com/LongTailSecurity/wlsa-solo/issues" Target="_blank">
+                        <MudIcon Icon="@Icons.Material.Filled.Feedback" Size="Size.Small" Class="me-1" />
+                        ご意見・バグ報告 (GitHub Issues)
+                    </MudLink>
+                </MudStack>
+                <MudText Typo="Typo.body2" Color="Color.Default">
+                    QuestPDF: Community License (収益 $1M 未満 / 従業員 10 名未満の組織が対象) <br />
+                    MudBlazor: MIT / Microsoft.AspNetCore.*: MIT / Evtx (Eric Zimmerman): MIT
+                </MudText>
+            </MudPaper>
+        </MudItem>
+    </MudGrid>
+</MudStack>
+
+@code {
+    private static string BuildVersion => AppVersionInfo.Version;
+
+    private static string BuildDateText => AppVersionInfo.BuildDateText;
+
+    private static int MitreCount => MitreCatalog.All.Count;
+
+    private static IEnumerable<IGrouping<string, MitreTechnique>> MitreByTactic =>
+        MitreCatalog.All.Values.GroupBy(t => t.Tactic).OrderBy(g => g.Key);
+}

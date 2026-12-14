@@ -1,0 +1,62 @@
+@*
+    MlScoreBadge: visualizes the [0.0, 1.0] ML overall score as a color-coded chip.
+    Color thresholds align with the ranges that the analyzer treats as
+    "high anomaly" (>= 0.6) so analysts can scan a list and triage quickly.
+
+    Accessibility: chip text always shows the numeric value and an
+    aria-label conveys both the value and severity bucket — color is
+    never the only signal.
+*@
+
+@if (Score is null)
+{
+    <MudChip T="string"
+             Size="@Size"
+             Variant="Variant.Outlined"
+             Color="Color.Default"
+             aria-label="MLスコア: 利用不可">
+        N/A
+    </MudChip>
+}
+else
+{
+    <MudChip T="string"
+             Size="@Size"
+             Variant="Variant.Filled"
+             Color="@GetColor(Score.Value)"
+             aria-label="@AriaLabel">
+        @Score.Value.ToString("F2")
+    </MudChip>
+}
+
+@code {
+    /// <summary>Overall score in [0.0, 1.0]. Null renders the "N/A" variant.</summary>
+    [Parameter] public double? Score { get; set; }
+
+    /// <summary>Chip size; defaults to <see cref="MudBlazor.Size.Small"/>.</summary>
+    [Parameter] public Size Size { get; set; } = Size.Small;
+
+    private string AriaLabel
+    {
+        get
+        {
+            var score = Score ?? 0.0;
+            var bucket = score switch
+            {
+                >= 0.8 => "クリティカル",
+                >= 0.6 => "ハイ",
+                >= 0.4 => "ミディアム",
+                _ => "ロー",
+            };
+            return $"MLスコア: {score:F2} ({bucket})";
+        }
+    }
+
+    private static Color GetColor(double s) => s switch
+    {
+        >= 0.8 => Color.Error,
+        >= 0.6 => Color.Warning,
+        >= 0.4 => Color.Info,
+        _ => Color.Success,
+    };
+}

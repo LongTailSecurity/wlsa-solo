@@ -1,0 +1,124 @@
+@*
+    StatCard: dashboard KPI tile.
+    Shows: large icon (left) + value (h4) + label (caption) + optional trend indicator.
+
+    Accessibility:
+      - The whole card is read as one unit (role="figure" + aria-label).
+      - Trend icon is decorative; the trend text conveys meaning.
+*@
+
+<MudPaper Class="wlsa-stat-card"
+          Elevation="1"
+          role="figure"
+          aria-label="@AriaLabel">
+    <div class="wlsa-stat-card__icon-wrapper">
+        <MudIcon Icon="@Icon"
+                 Color="IconColor"
+                 Size="Size.Large"
+                 aria-hidden="true" />
+    </div>
+    <div class="wlsa-stat-card__body">
+        <MudText Typo="Typo.h4" Class="wlsa-stat-card__value">@Value</MudText>
+        <MudText Typo="Typo.caption" Class="wlsa-stat-card__label">@Label</MudText>
+        @if (!string.IsNullOrWhiteSpace(TrendText))
+        {
+            <div class="wlsa-stat-card__trend" style="@TrendStyle">
+                <MudIcon Icon="@TrendIcon"
+                         Size="Size.Small"
+                         aria-hidden="true" />
+                <span>@TrendText</span>
+            </div>
+        }
+    </div>
+</MudPaper>
+
+<style>
+    .wlsa-stat-card {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 16px 20px;
+        min-height: 96px;
+        border-radius: 8px;
+    }
+    .wlsa-stat-card__icon-wrapper {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 48px;
+        height: 48px;
+        flex-shrink: 0;
+    }
+    .wlsa-stat-card__body {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+    }
+    .wlsa-stat-card__value {
+        line-height: 1.2;
+        margin: 0;
+    }
+    .wlsa-stat-card__label {
+        color: var(--mud-palette-text-secondary);
+    }
+    .wlsa-stat-card__trend {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 4px;
+        font-size: 0.75rem;
+        font-weight: 600;
+    }
+</style>
+
+@code {
+    /// <summary>Short descriptive label (e.g. "アラート数").</summary>
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    /// <summary>Display value (already formatted, e.g. "1,234").</summary>
+    [Parameter, EditorRequired]
+    public string Value { get; set; } = string.Empty;
+
+    /// <summary>Material icon identifier (e.g. <c>Icons.Material.Filled.Security</c>).</summary>
+    [Parameter, EditorRequired]
+    public string Icon { get; set; } = Icons.Material.Filled.Insights;
+
+    /// <summary>MudBlazor color enum applied to the icon.</summary>
+    [Parameter]
+    public Color IconColor { get; set; } = Color.Primary;
+
+    /// <summary>Optional trend text (e.g. "+12% vs 前日").</summary>
+    [Parameter]
+    public string? TrendText { get; set; }
+
+    /// <summary>
+    /// Trend direction. <c>true</c> = upward (rendered green), <c>false</c> = downward (red),
+    /// <c>null</c> = neutral. The semantic of "good vs bad" is up to the caller — for an alert
+    /// count card, decreasing is positive, so callers should set TrendIsPositive accordingly.
+    /// </summary>
+    [Parameter]
+    public bool? TrendIsPositive { get; set; }
+
+    private string AriaLabel
+        => string.IsNullOrWhiteSpace(TrendText)
+            ? $"{Label}: {Value}"
+            : $"{Label}: {Value}, トレンド {TrendText}";
+
+    private string TrendIcon
+        => TrendIsPositive switch
+        {
+            true => Icons.Material.Filled.TrendingUp,
+            false => Icons.Material.Filled.TrendingDown,
+            null => Icons.Material.Filled.TrendingFlat,
+        };
+
+    private string TrendStyle
+        => TrendIsPositive switch
+        {
+            true => $"color: {WlsaPalette.SeverityLowLight};",
+            false => $"color: {WlsaPalette.SeverityCriticalLight};",
+            null => "color: var(--mud-palette-text-secondary);",
+        };
+}

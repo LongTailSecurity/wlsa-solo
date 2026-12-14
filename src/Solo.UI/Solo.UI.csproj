@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Solo.UI</RootNamespace>
+    <AssemblyName>Solo.UI</AssemblyName>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="8.0.10" />
+    <PackageReference Include="MudBlazor" Version="6.21.0" />
+    <PackageReference Include="QuestPDF" Version="2024.12.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Solo.Core\Solo.Core.csproj" />
+    <ProjectReference Include="..\WLSA.UI.Shared\WLSA.UI.Shared.csproj" />
+    <ProjectReference Include="..\WLSA.Common.Models\WLSA.Common.Models.csproj" />
+    <ProjectReference Include="..\WLSA.Common.Mitre\WLSA.Common.Mitre.csproj" />
+  </ItemGroup>
+
+</Project>

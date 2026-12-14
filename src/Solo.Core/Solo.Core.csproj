@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>Solo.Core</RootNamespace>
+    <AssemblyName>Solo.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WLSA.Common.Models\WLSA.Common.Models.csproj" />
+    <ProjectReference Include="..\WLSA.Common.Mitre\WLSA.Common.Mitre.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Evtx" Version="1.5.2" />
+    <PackageReference Include="CsvHelper" Version="33.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <PackageReference Include="Dapper" Version="2.1.35" />
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
+  </ItemGroup>
+
+  <!-- Phase C-3: ONNX models + class label JSON. Copied to the bin output
+       so OnnxThreatModelInference can locate them via AppContext.BaseDirectory. -->
+  <ItemGroup>
+    <Content Include="Resources\Models\*.onnx">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      <Pack>false</Pack>
+    </Content>
+    <Content Include="Resources\Models\*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      <Pack>false</Pack>
+    </Content>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,61 @@
+@*
+    MitreTacticChip: renders a MITRE ATT&CK technique as a chip whose color
+    reflects the parent tactic. Tooltip carries the human-readable name and
+    tactic so the chip itself stays compact for table cells.
+
+    Accessibility: tooltip text is duplicated into aria-label so screen
+    readers do not need hover behaviour to access the technique name.
+*@
+
+<MudTooltip Text="@_tooltipText" Arrow="true">
+    <MudChip T="string"
+             Size="@Size"
+             Variant="Variant.Outlined"
+             Color="@_color"
+             aria-label="@_ariaLabel">
+        @_displayText
+    </MudChip>
+</MudTooltip>
+
+@code {
+    /// <summary>MITRE ATT&CK technique ID (e.g. <c>T1110.001</c>).</summary>
+    [Parameter, EditorRequired] public string TechniqueId { get; set; } = string.Empty;
+
+    /// <summary>Chip size; defaults to <see cref="MudBlazor.Size.Small"/>.</summary>
+    [Parameter] public Size Size { get; set; } = Size.Small;
+
+    private string _displayText = string.Empty;
+    private string _tooltipText = string.Empty;
+    private string _ariaLabel = string.Empty;
+    private Color _color = Color.Default;
+
+    protected override void OnParametersSet()
+    {
+        _displayText = TechniqueId;
+        var tech = MitreCatalog.Find(TechniqueId);
+        if (tech is null)
+        {
+            _tooltipText = "未登録の MITRE 技術";
+            _ariaLabel = $"MITRE ATT&CK 技術 {TechniqueId} (詳細不明)";
+            _color = Color.Default;
+        }
+        else
+        {
+            _tooltipText = $"{tech.Name} ({tech.Tactic})";
+            _ariaLabel = $"MITRE ATT&CK 技術 {TechniqueId} - {tech.Name} - {tech.Tactic}";
+            _color = GetColorByTactic(tech.Tactic);
+        }
+    }
+
+    private static Color GetColorByTactic(string tactic) => tactic switch
+    {
+        "Credential Access" => Color.Error,
+        "Privilege Escalation" => Color.Error,
+        "Defense Evasion" => Color.Warning,
+        "Lateral Movement" => Color.Warning,
+        "Persistence" => Color.Warning,
+        "Execution" => Color.Info,
+        "Command and Control" => Color.Info,
+        _ => Color.Default,
+    };
+}

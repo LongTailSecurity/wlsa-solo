@@ -1,0 +1,61 @@
+@inherits LayoutComponentBase
+@inject WlsaTheme Theme
+
+<MudThemeProvider @bind-IsDarkMode="@_isDarkMode" Theme="Theme.Current" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1" Color="Color.Inherit">
+        <MudIconButton Icon="@Icons.Material.Filled.Menu"
+                       Color="Color.Inherit"
+                       Edge="Edge.Start"
+                       OnClick="@ToggleDrawer" />
+        <MudText Typo="Typo.h6" Class="ml-2">WLSA Solo</MudText>
+        <MudText Typo="Typo.caption" Class="ml-3" Color="Color.Default">
+            Portable EVTX Forensics
+        </MudText>
+        <MudSpacer />
+        <MudTooltip Text="ご意見・バグ報告 (GitHub Issues)">
+            <MudIconButton Icon="@Icons.Material.Filled.Feedback"
+                           Color="Color.Inherit"
+                           Href="https://github.com/LongTailSecurity/wlsa-solo/issues"
+                           Target="_blank" />
+        </MudTooltip>
+        <MudTooltip Text="@(_isDarkMode ? "ライトモード" : "ダークモード")">
+            <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                           Color="Color.Inherit"
+                           OnClick="@ToggleDarkMode" />
+        </MudTooltip>
+    </MudAppBar>
+
+    <MudDrawer @bind-Open="_drawerOpen"
+               Elevation="1"
+               ClipMode="DrawerClipMode.Always"
+               Variant="DrawerVariant.Mini"
+               OpenMiniOnHover="true">
+        <NavMenu />
+    </MudDrawer>
+
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.False" Class="pa-6">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
+
+<div id="blazor-error-ui">
+    エラーが発生しました。
+    <a href="" class="reload">再読み込み</a>
+    <a class="dismiss">🗙</a>
+</div>
+
+@code {
+    private bool _drawerOpen = true;
+    private bool _isDarkMode;
+
+    private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
+
+    private void ToggleDarkMode() => _isDarkMode = !_isDarkMode;
+}

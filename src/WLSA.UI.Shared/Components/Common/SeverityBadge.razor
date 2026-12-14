@@ -1,0 +1,60 @@
+@*
+    SeverityBadge: visual severity chip combining color + icon + text.
+    Color alone is insufficient for accessibility (WCAG, color-blindness),
+    so this badge always renders all three signals.
+*@
+
+<MudChip T="string"
+         Variant="Variant.Filled"
+         Size="Size.Small"
+         Style="@ChipStyle"
+         Icon="@IconName"
+         aria-label="@AriaLabel">
+    @DisplayText
+</MudChip>
+
+@code {
+    /// <summary>Severity level to display.</summary>
+    [Parameter, EditorRequired]
+    public SeverityLevel Severity { get; set; } = SeverityLevel.Info;
+
+    /// <summary>Optional override for the chip text. Defaults to the Japanese label.</summary>
+    [Parameter]
+    public string? Text { get; set; }
+
+    /// <summary>If true, render the icon. Defaults to true (enforces "color is not the only signal").</summary>
+    [Parameter]
+    public bool ShowIcon { get; set; } = true;
+
+    /// <summary>If true, the badge uses the dark-mode color variant.</summary>
+    [Parameter]
+    public bool IsDarkMode { get; set; }
+
+    private string DisplayText => Text ?? Severity.ToJapaneseLabel();
+
+    private string AriaLabel => $"重要度: {Severity.ToJapaneseLabel()}";
+
+    private string? IconName => ShowIcon ? MaterialIcon : null;
+
+    private string MaterialIcon => Severity switch
+    {
+        SeverityLevel.Critical => Icons.Material.Filled.Error,
+        SeverityLevel.High => Icons.Material.Filled.Warning,
+        SeverityLevel.Medium => Icons.Material.Filled.Info,
+        SeverityLevel.Low => Icons.Material.Filled.CheckCircle,
+        SeverityLevel.Info => Icons.Material.Filled.HelpOutline,
+        _ => Icons.Material.Filled.HelpOutline,
+    };
+
+    private string ChipStyle
+    {
+        get
+        {
+            var bg = WlsaPalette.SeverityColor(Severity, IsDarkMode);
+            var fg = Severity == SeverityLevel.Medium && !IsDarkMode
+                ? WlsaPalette.TextInverse
+                : WlsaPalette.TextInverse;
+            return $"background-color: {bg}; color: {fg}; font-weight: 600;";
+        }
+    }
+}

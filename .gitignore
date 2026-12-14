@@ -1,0 +1,53 @@
+# .NET
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+*.user
+*.suo
+.vs/
+.vscode/
+.idea/
+
+# Build artifacts
+*.pdb
+*.dll.config
+*.exe.config
+**/publish/
+
+# NuGet
+*.nupkg
+*.snupkg
+**/packages/*
+project.lock.json
+project.fragment.lock.json
+
+# Test results
+TestResults/
+[Tt]est[Rr]esult*/
+coverage/
+*.coverage
+*.coveragexml
+
+# OS
+Thumbs.db
+.DS_Store
+desktop.ini
+ehthumbs.db
+
+# Code signing
+*.pfx
+*.p12
+*.snk
+signing/
+
+# Solo runtime data
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+
+# AI tool configs
+.claude/
+.serena/
+.cursor/

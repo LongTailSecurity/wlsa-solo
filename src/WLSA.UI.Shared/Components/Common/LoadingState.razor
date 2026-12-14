@@ -1,0 +1,33 @@
+@*
+    LoadingState: indeterminate loading spinner with a localized message.
+    Use for 1-3 second loads. Use MudProgressLinear with progress for longer ops.
+*@
+
+<div class="wlsa-loading-state" role="status" aria-busy="true" aria-live="polite">
+    <MudProgressCircular Indeterminate="true"
+                         Color="Color.Primary"
+                         Size="Size.Large" />
+    <MudText Typo="Typo.body2" Class="wlsa-loading-state__message">
+        @DisplayMessage
+    </MudText>
+</div>
+
+<style>
+    .wlsa-loading-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 32px 16px;
+        color: var(--mud-palette-text-secondary);
+    }
+</style>
+
+@code {
+    /// <summary>Optional message override. Defaults to "読み込み中...".</summary>
+    [Parameter]
+    public string? Message { get; set; }
+
+    private string DisplayMessage => Message ?? "読み込み中...";
+}

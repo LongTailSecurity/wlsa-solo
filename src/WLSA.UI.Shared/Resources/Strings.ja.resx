@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="metadata">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+              </xsd:sequence>
+              <xsd:attribute name="name" use="required" type="xsd:string" />
+              <xsd:attribute name="type" type="xsd:string" />
+              <xsd:attribute name="mimetype" type="xsd:string" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="assembly">
+            <xsd:complexType>
+              <xsd:attribute name="alias" type="xsd:string" />
+              <xsd:attribute name="name" type="xsd:string" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+          <xsd:element name="resheader">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+
+  <data name="SeverityCritical" xml:space="preserve">
+    <value>緊急</value>
+    <comment>Severity label: Critical</comment>
+  </data>
+  <data name="SeverityHigh" xml:space="preserve">
+    <value>高</value>
+    <comment>Severity label: High</comment>
+  </data>
+  <data name="SeverityMedium" xml:space="preserve">
+    <value>中</value>
+    <comment>Severity label: Medium</comment>
+  </data>
+  <data name="SeverityLow" xml:space="preserve">
+    <value>低</value>
+    <comment>Severity label: Low</comment>
+  </data>
+  <data name="SeverityInfo" xml:space="preserve">
+    <value>情報</value>
+    <comment>Severity label: Info</comment>
+  </data>
+
+  <data name="EmptyState_NoData_Title" xml:space="preserve">
+    <value>データがありません</value>
+  </data>
+  <data name="EmptyState_NoData_Description" xml:space="preserve">
+    <value>条件を変更してお試しください</value>
+  </data>
+
+  <data name="LoadingState_DefaultMessage" xml:space="preserve">
+    <value>読み込み中...</value>
+  </data>
+
+  <data name="AlertCard_DetectedAtLabel" xml:space="preserve">
+    <value>検知時刻</value>
+  </data>
+  <data name="AlertCard_ComputerLabel" xml:space="preserve">
+    <value>コンピュータ</value>
+  </data>
+  <data name="AlertCard_UserLabel" xml:space="preserve">
+    <value>ユーザー</value>
+  </data>
+
+  <data name="RelativeTime_JustNow" xml:space="preserve">
+    <value>たった今</value>
+  </data>
+  <data name="RelativeTime_MinutesAgo" xml:space="preserve">
+    <value>{0}分前</value>
+  </data>
+  <data name="RelativeTime_HoursAgo" xml:space="preserve">
+    <value>{0}時間前</value>
+  </data>
+  <data name="RelativeTime_DaysAgo" xml:space="preserve">
+    <value>{0}日前</value>
+  </data>
+</root>

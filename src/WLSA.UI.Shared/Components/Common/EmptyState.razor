@@ -1,0 +1,66 @@
+@*
+    EmptyState: shown when a list/table/dashboard panel has no data to display.
+    Always includes an icon, a short title, a one-line description, and an
+    optional action slot (e.g. "Refresh", "Open setup wizard").
+*@
+
+<div class="wlsa-empty-state" role="status" aria-live="polite">
+    <MudIcon Icon="@Icon"
+             Color="Color.Default"
+             Size="Size.Large"
+             Class="wlsa-empty-state__icon"
+             aria-hidden="true" />
+    <MudText Typo="Typo.h5" Class="wlsa-empty-state__title">@Title</MudText>
+    <MudText Typo="Typo.body2" Class="wlsa-empty-state__description">@Description</MudText>
+    @if (Action is not null)
+    {
+        <div class="wlsa-empty-state__action">
+            @Action
+        </div>
+    }
+</div>
+
+<style>
+    .wlsa-empty-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 48px 24px;
+        text-align: center;
+        gap: 12px;
+        color: var(--mud-palette-text-secondary);
+    }
+    .wlsa-empty-state__icon {
+        width: 48px;
+        height: 48px;
+        color: var(--mud-palette-text-disabled);
+    }
+    .wlsa-empty-state__title {
+        color: var(--mud-palette-text-primary);
+    }
+    .wlsa-empty-state__description {
+        max-width: 480px;
+    }
+    .wlsa-empty-state__action {
+        margin-top: 8px;
+    }
+</style>
+
+@code {
+    /// <summary>Material icon (e.g. <c>Icons.Material.Filled.Inbox</c>).</summary>
+    [Parameter, EditorRequired]
+    public string Icon { get; set; } = Icons.Material.Filled.Inbox;
+
+    /// <summary>Empty-state headline (one short sentence).</summary>
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = "データがありません";
+
+    /// <summary>One-line explanation or guidance.</summary>
+    [Parameter]
+    public string Description { get; set; } = "条件を変更してお試しください";
+
+    /// <summary>Optional action area (e.g. a refresh button or setup wizard link).</summary>
+    [Parameter]
+    public RenderFragment? Action { get; set; }
+}
