@@ -34,4 +34,16 @@ public class MitreCatalogTests
     {
         MitreCatalog.All.Count.Should().BeGreaterOrEqualTo(12);
     }
+
+    [Fact]
+    public void Catalog_ContainsWindowsStandardThreatTechniques()
+    {
+        var ids = new[] { "T1027", "T1204", "T1218", "T1490", "T1546", "T1562.001" };
+        foreach (var id in ids)
+        {
+            var tech = MitreCatalog.Find(id);
+            tech.Should().NotBeNull($"technique {id} should be registered in MitreCatalog");
+            tech!.Tactic.Should().NotBeNullOrWhiteSpace();
+        }
+    }
 }

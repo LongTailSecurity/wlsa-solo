@@ -257,6 +257,7 @@ public sealed class EvtxAnalyzer : IEvtxAnalyzer
             CriticalEvents = criticalEvents,
             Detections = finalDetections,
             MitreCoverage = coverage,
+            MlScores = mlScores,
         };
 
         if (_database is not null)

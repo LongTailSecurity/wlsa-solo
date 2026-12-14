@@ -163,4 +163,28 @@ public class SoloDatabaseTests : IAsyncLifetime
         var loaded = await _database.GetDetectionsAsync(job.JobId, CancellationToken.None);
         loaded.Should().HaveCount(2);
     }
+
+    [Fact]
+    public async Task SaveMlScoresAfterJobOverwrite_PersistsScores()
+    {
+        var job = MakeJob();
+        var detections = MakeDetections();
+        var scores = new Dictionary<string, MlScore>(StringComparer.Ordinal)
+        {
+            ["det-1"] = new MlScore(-0.15, -0.05, "BRUTE_FORCE", 0.92, 0.85, 0.88),
+            ["det-2"] = new MlScore(-0.25, -0.10, "CREDENTIAL_DUMP", 0.96, 0.94, 0.95),
+        };
+
+        await _database.SaveAnalysisJobAsync(job, detections, CancellationToken.None);
+        await _database.SaveMlScoresAsync(job.JobId, scores, CancellationToken.None);
+
+        // AnalysisJobRunner が再保存した後でも SaveMlScoresAsync を呼べばスコアが保持される。
+        await _database.SaveAnalysisJobAsync(job, detections, CancellationToken.None);
+        await _database.SaveMlScoresAsync(job.JobId, scores, CancellationToken.None);
+
+        var loaded = await _database.GetMlScoresAsync(job.JobId, CancellationToken.None);
+        loaded.Should().HaveCount(2);
+        loaded["det-1"].OverallScore.Should().BeApproximately(0.88, 0.0001);
+        loaded["det-2"].ThreatLabel.Should().Be("CREDENTIAL_DUMP");
+    }
 }

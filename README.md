@@ -1,4 +1,4 @@
-# WLSA Solo (v0.1.0-beta.1)
+# WLSA Solo (v0.1.0-beta.2)
 
 **Windows イベントログ (.evtx) のオフライン・スタンドアロン解析＆セキュリティ診断ツール**
 
@@ -7,13 +7,13 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-blueviolet)](https://dotnet.microsoft.com/)
-[![Status: Public Beta](https://img.shields.io/badge/Release-v0.1.0--beta.1-blue)](https://github.com/LongTailSecurity/wlsa-solo/releases)
+[![Status: Public Beta](https://img.shields.io/badge/Release-v0.1.0--beta.2-blue)](https://github.com/LongTailSecurity/wlsa-solo/releases)
 
 ---
 
 ## デモ・ベータ版公開＆フィードバックのお願い
 
-現在 **v0.1.0-beta.1（デモ・プレビュー版）** として公開しています。
+現在 **v0.1.0-beta.2（デモ・プレビュー版）** として公開しています。
 操作性・誤検知（フォルスポジティブ）・追加してほしい検出ルール・レポートの見やすさなど、ぜひ率直なご意見をお聞かせください。
 
 - **ご意見・ご要望・バグ報告**: [GitHub Issues](https://github.com/LongTailSecurity/wlsa-solo/issues)
@@ -46,7 +46,7 @@
 
 ## 使い方（ポータブル版）
 
-1. [Releases](https://github.com/LongTailSecurity/wlsa-solo/releases) から最新の `WLSA-Solo-v0.1.0-beta.1-win-x64.zip` をダウンロードします。
+1. [Releases](https://github.com/LongTailSecurity/wlsa-solo/releases) から最新の `WLSA-Solo-v0.1.0-beta.2-win-x64.zip` をダウンロードします。
 2. 任意のフォルダに ZIP を展開します。
 3. `WLSA.Solo.exe` を起動します。
 4. メニューの **「PC 診断 / 解析」** から以下いずれかを実行します：
@@ -70,7 +70,7 @@
 - **改ざんチェック (SHA-256)**: Releases ページに同梱されている `.sha256` ファイルを使い、PowerShell で整合性を確認できます。
 
 ```powershell
-Get-FileHash .\WLSA-Solo-v0.1.0-beta.1-win-x64.zip -Algorithm SHA256
+Get-FileHash .\WLSA-Solo-v0.1.0-beta.2-win-x64.zip -Algorithm SHA256
 ```
 
 ---

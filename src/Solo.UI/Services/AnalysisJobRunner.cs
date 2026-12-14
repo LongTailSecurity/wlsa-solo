@@ -244,6 +244,11 @@ public sealed class AnalysisJobRunner : IAnalysisJobRunner
 
             await _database.SaveAnalysisJobAsync(job, result.Detections, cancellationToken)
                 .ConfigureAwait(false);
+            if (result.MlScores.Count > 0)
+            {
+                await _database.SaveMlScoresAsync(job.JobId, result.MlScores, cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
             Publish(new AnalysisProgressEvent
             {

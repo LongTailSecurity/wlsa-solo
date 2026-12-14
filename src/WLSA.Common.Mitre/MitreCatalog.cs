@@ -43,6 +43,13 @@ public static class MitreCatalog
         ["T1568.002"]  = new("T1568.002",  "Domain Generation Algorithms",            "Command and Control"),
         ["T1574.002"]  = new("T1574.002",  "DLL Side-Loading",                        "Persistence"),
         ["T1571"]      = new("T1571",      "Non-Standard Port",                       "Command and Control"),
+        // Windows standard threat analyzer additions.
+        ["T1027"]      = new("T1027",      "Obfuscated Files or Information",         "Defense Evasion"),
+        ["T1204"]      = new("T1204",      "User Execution",                          "Execution"),
+        ["T1218"]      = new("T1218",      "System Binary Proxy Execution",           "Defense Evasion"),
+        ["T1490"]      = new("T1490",      "Inhibit System Recovery",                 "Impact"),
+        ["T1546"]      = new("T1546",      "Event Triggered Execution",               "Privilege Escalation"),
+        ["T1562.001"]  = new("T1562.001",  "Disable or Modify Tools",                 "Defense Evasion"),
     };
 
     /// <summary>

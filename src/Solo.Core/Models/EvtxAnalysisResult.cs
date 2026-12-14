@@ -41,6 +41,13 @@ public sealed record EvtxAnalysisResult
     public IReadOnlyDictionary<string, int> MitreCoverage { get; init; } =
         new Dictionary<string, int>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Per-detection ML inference scores keyed by <see cref="Detection.DetectionId"/>.
+    /// Empty when ML scoring was disabled or unavailable.
+    /// </summary>
+    public IReadOnlyDictionary<string, MlScore> MlScores { get; init; } =
+        new Dictionary<string, MlScore>(StringComparer.Ordinal);
+
     /// <summary>Convenience: end-to-end wall-clock duration of the analysis run.</summary>
     public TimeSpan Elapsed => CompletedAt - StartedAt;
 }
