@@ -1,6 +1,8 @@
 # Code Signing Policy
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+**WLSA Solo binaries are currently not code-signed.** Windows SmartScreen may show a warning on first launch. Verify downloads with the `.sha256` file published on the Releases page.
+
+現在の配布ファイルにはコード署名を付けていません。Releases ページの `.sha256` ファイルで確認してください。
 
 ## Project Information
 
@@ -9,9 +11,9 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 - **License**: [MIT License](LICENSE)
 - **Build Pipeline**: [.github/workflows/build.yml](.github/workflows/build.yml)
 
-## Code Signing Roles & Team Members
+## Build and Release Roles
 
-All signed binaries are built reproducibly via GitHub Actions directly from the public source repository above. Multi-Factor Authentication (MFA) is enforced on GitHub and SignPath for all maintainers.
+If code signing is introduced in the future, these roles will also apply to signing approval.
 
 - **Authors / Committers**: `@Masahero-PC` (Organization Owner, LongTailSecurity)
 - **Reviewers**: `@Masahero-PC` (Organization Owner, LongTailSecurity)
@@ -19,15 +21,17 @@ All signed binaries are built reproducibly via GitHub Actions directly from the 
 
 ## Privacy Policy
 
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+WLSA Solo does not transfer your event logs or analysis results to other networked systems.
 
-- WLSA Solo analyzes Windows Event Log (`.evtx`) files strictly offline on the local machine.
+- WLSA Solo analyzes Windows Event Log (`.evtx`) files on the local machine.
 - Analysis results and history are stored locally (`%LOCALAPPDATA%\WLSA\Solo\solo.db`) and are never transmitted to external servers.
+- The Microsoft Edge WebView2 component used for the user interface may contact Microsoft and other servers on startup by itself. This traffic does not include event logs or analysis results.
 - External links (such as GitHub Issues for feedback) open in the user's default web browser only when explicitly clicked by the user.
 
 ---
 
 ## 日本語補足（ポリシー概要）
 
-- 本プログラムはユーザーまたは運用者による明示的な操作（ブラウザで外部リンクを開く等）を除き、他のネットワークシステムへいかなる情報も送信しません。
+- 本プログラムは、イベントログや解析結果を他のネットワークシステムへ送信しません。
+- 画面表示に使う Microsoft Edge WebView2 が、起動時に自動で Microsoft などのサーバーへ接続することがあります。この通信に、イベントログや解析結果は含まれません。
 - イベントログの解析および結果の保存はすべてローカル環境内で完結します。

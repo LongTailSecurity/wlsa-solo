@@ -3,14 +3,14 @@
 **Windows イベントログ (.evtx) のオフライン・スタンドアロン解析＆セキュリティ診断ツール**
 
 中小企業の IT 担当者・フォレンジック実務家・セキュリティ研究者向けの無料ポータブルツールです。
-インストール不要・完全オフライン動作で、**この PC のワンクリック自動診断**や**外部 `.evtx` ファイルの解析**を行い、MITRE ATT&CK マッピング付きの検出結果と日本語 PDF レポートを生成します。
+インストール不要・オフライン動作で、**この PC のワンクリック自動診断**や**外部 `.evtx` ファイルの解析**を行い、MITRE ATT&CK マッピング付きの検出結果と日本語 PDF レポートを生成します。
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-blueviolet)](https://dotnet.microsoft.com/)
 [![Build](https://github.com/LongTailSecurity/wlsa-solo/actions/workflows/build.yml/badge.svg)](https://github.com/LongTailSecurity/wlsa-solo/actions/workflows/build.yml)
 [![Status: Public Beta](https://img.shields.io/badge/Release-v0.1.0--beta.2-blue)](https://github.com/LongTailSecurity/wlsa-solo/releases)
 
-> **English Overview**: **WLSA Solo** is an open-source, offline Windows Event Log (`.evtx`) forensics and security diagnostic tool built with .NET 8 and Blazor Hybrid (WPF). It performs one-click local log scans or analyzes exported `.evtx` files using rule-based detection (Windows standard logs, Critical Events, and Sysmon), MITRE ATT&amp;CK mapping, ONNX ML inference, and PDF/CSV reporting — completely offline with zero telemetry. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing and privacy details.
+> **English Overview**: **WLSA Solo** is an open-source, offline Windows Event Log (`.evtx`) forensics and security diagnostic tool built with .NET 8 and Blazor Hybrid (WPF). It performs one-click local log scans or analyzes exported `.evtx` files using rule-based detection (Windows standard logs, Critical Events, and Sysmon), MITRE ATT&amp;CK mapping, ONNX ML inference, and PDF/CSV reporting. WLSA Solo never uploads your event logs or results. Binaries are currently unsigned. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing status and privacy details.
 
 ---
 
@@ -59,8 +59,8 @@
 
 ### 管理者権限について
 
-- 通常ユーザー権限のままでも起動し、外部 `.evtx` ファイルの解析や一部標準ログの診断は実行できます。
-- **Security ログや Sysmon ログを含めて PC 全体を完全診断する場合**は、`WLSA.Solo.exe` を右クリック → **「管理者として実行」** で起動してください。
+- 通常ユーザー権限のままでも起動し、外部 `.evtx` ファイルの解析は実行できます。
+- **「この PC を今すぐ診断」を使う場合**は、通常ユーザー権限ではこの PC のログを読み取れないため、`WLSA.Solo.exe` を右クリック → **「管理者として実行」** で起動してください。
 
 ---
 
@@ -69,7 +69,8 @@
 本ベータ版はコード署名証明書を付与していない**未署名の OSS ビルド**であるため、初回起動時に Windows Defender SmartScreen の「Windows によって PC が保護されました」画面が表示される場合があります。
 
 - **起動方法**: 警告画面の **「詳細情報」** → **「実行」** をクリックしてください。
-- **プライバシー・安全性**: WLSA Solo は**完全オフライン**で動作し、イベントログや解析結果を外部サーバーへ送信することは一切ありません。ソースコードもすべて本リポジトリで公開しています。
+- **プライバシー・安全性**: WLSA Solo はオフラインで解析を行い、イベントログや解析結果を外部サーバーへ送信しません。ソースコードもすべて本リポジトリで公開しています。
+- **画面部品の通信**: 画面表示に使う Microsoft Edge WebView2 が、起動時に自動で Microsoft などのサーバーへ接続することがあります。この通信に、イベントログや解析結果は含まれません。
 - **改ざんチェック (SHA-256)**: Releases ページに同梱されている `.sha256` ファイルを使い、PowerShell で整合性を確認できます。
 
 ```powershell
@@ -128,9 +129,7 @@ dotnet publish src/Solo.Hybrid/Solo.Hybrid.csproj -c Release -r win-x64 `
 
 ## Code Signing Policy
 
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+現在の配布ファイルには**コード署名を付けていません**。改ざんの有無は、Releases にある `.sha256` ファイルで確認してください。
 
 詳細は [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) を参照してください。
 
