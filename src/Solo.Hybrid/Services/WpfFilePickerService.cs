@@ -27,6 +27,13 @@ public sealed class WpfFilePickerService : IFilePickerService
         return Task.FromResult(picked);
     }
 
+    public Task<string?> PickFolderAsync(string title)
+    {
+        var dialog = new OpenFolderDialog { Title = title, Multiselect = false };
+        var picked = dialog.ShowDialog() == true ? dialog.FolderName : null;
+        return Task.FromResult(picked);
+    }
+
     public Task<string?> PickSaveLocationAsync(string defaultFileName, string filter)
     {
         var dialog = new SaveFileDialog

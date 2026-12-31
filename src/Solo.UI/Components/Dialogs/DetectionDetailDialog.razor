@@ -15,6 +15,29 @@
         }
         else
         {
+            @if (Live is not null)
+            {
+                <MudPaper Class="pa-3 mb-3" Outlined="true">
+                    <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Start">
+                        <LiveStatusIcon Status="@Live.Status" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2">
+                                診断時の状態: @LiveCheckText.StatusLabel(Live.Status)
+                            </MudText>
+                            <MudText Typo="Typo.body2" Style="word-break: break-word;">@Live.Summary</MudText>
+                            @if (Live.Facts.GetValueOrDefault("ProcessPath") is { } path)
+                            {
+                                <MudText Typo="Typo.caption" Style="word-break: break-all;">場所: @path</MudText>
+                            }
+                            @if (Live.Facts.GetValueOrDefault("Sha256") is { } hash)
+                            {
+                                <MudText Typo="Typo.caption" Style="display: block; word-break: break-all;">SHA-256: @hash</MudText>
+                            }
+                        </div>
+                    </MudStack>
+                </MudPaper>
+            }
+
             <AlertExplanationPanel Explanation="@_explanation" />
 
             <MudGrid Spacing="2">
@@ -169,6 +192,7 @@
 
     [Parameter] public Detection? Detection { get; set; }
     [Parameter] public MlScore? MlScore { get; set; }
+    [Parameter] public LiveCorrelation? Live { get; set; }
 
     private AlertExplanation? _explanation;
 

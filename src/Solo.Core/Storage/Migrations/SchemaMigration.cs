@@ -8,13 +8,14 @@ namespace Solo.Core.Storage.Migrations;
 /// SQLite schema bootstrap. Phase C-2b shipped v1
 /// (<c>analysis_jobs</c>, <c>detections</c>, <c>schema_version</c>);
 /// Phase C-3 adds v2 with the <c>detection_ml_scores</c> table for ONNX
-/// inference results. <see cref="ApplyAsync"/> is idempotent and forward-only:
-/// running it on a v1 database upgrades it in place.
+/// inference results; v3 adds <c>live_checks</c> and <c>live_correlations</c> for
+/// the "is it still going on?" check. <see cref="ApplyAsync"/> is idempotent and forward-only:
+/// running it on an older database upgrades it in place.
 /// </summary>
 public static class SchemaMigration
 {
     /// <summary>Current schema version produced by <see cref="ApplyAsync"/>.</summary>
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     /// <summary>Phase C-2b base schema (v1).</summary>
     private const string CreateSchemaSql = @"
@@ -75,6 +76,35 @@ CREATE INDEX IF NOT EXISTS idx_ml_scores_overall ON detection_ml_scores(overall_
 ";
 
     /// <summary>
+    /// v3: 「現在の状態チェック」の結果。生の一覧やコマンドラインは保存しない。
+    /// live_correlations は detections に連動して消えるため、ジョブを保存し直したら入れ直す必要がある。
+    /// </summary>
+    private const string CreateLiveCheckSql = @"
+CREATE TABLE IF NOT EXISTS live_checks (
+  job_id TEXT PRIMARY KEY,
+  collected_at TEXT NOT NULL,
+  os_boot_time TEXT NOT NULL,
+  is_elevated INTEGER NOT NULL,
+  omissions TEXT NOT NULL,
+  FOREIGN KEY (job_id) REFERENCES analysis_jobs(job_id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS live_correlations (
+  correlation_id TEXT PRIMARY KEY,
+  job_id TEXT NOT NULL,
+  source_detection_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  facts TEXT NOT NULL,
+  FOREIGN KEY (job_id) REFERENCES analysis_jobs(job_id) ON DELETE CASCADE,
+  FOREIGN KEY (source_detection_id) REFERENCES detections(detection_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_live_correlations_job_id ON live_correlations(job_id);
+CREATE INDEX IF NOT EXISTS idx_live_correlations_detection ON live_correlations(source_detection_id);
+";
+
+    /// <summary>
     /// Apply the schema (and any future migrations) on <paramref name="connection"/>.
     /// The connection must already be open. WAL mode is enabled here so
     /// concurrent readers (UI, tests) do not block the writer.
@@ -97,6 +127,8 @@ CREATE INDEX IF NOT EXISTS idx_ml_scores_overall ON detection_ml_scores(overall_
             // v2 (Phase C-3) addition. Idempotent for the same reason — old
             // DBs gain the table on first open without losing existing rows.
             await ExecuteAsync(connection, CreateMlScoresSql, cancellationToken, tx).ConfigureAwait(false);
+
+            await ExecuteAsync(connection, CreateLiveCheckSql, cancellationToken, tx).ConfigureAwait(false);
 
             await ExecuteAsync(
                 connection,

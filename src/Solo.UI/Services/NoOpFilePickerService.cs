@@ -17,4 +17,6 @@ public sealed class NoOpFilePickerService : IFilePickerService
 
     public Task<string?> PickSaveLocationAsync(string defaultFileName, string filter)
         => Task.FromResult<string?>(null);
+
+    public Task<string?> PickFolderAsync(string title) => Task.FromResult<string?>(null);
 }

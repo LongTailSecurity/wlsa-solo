@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using Solo.Core.Live;
 using Solo.Core.Models;
 using WLSA.Common.Mitre;
 
@@ -38,11 +39,13 @@ public sealed class PdfReportService
     /// <param name="detections">All detections produced by the run.</param>
     /// <param name="mlScores">Per-detection ML scores; may be empty.</param>
     /// <param name="cancellationToken">Cancellation honored between sections.</param>
+    /// <param name="liveCheck">「今も続いているか」の結果。無いジョブでは <c>null</c>。</param>
     public Task<byte[]> GenerateAsync(
         AnalysisJob job,
         IReadOnlyList<Detection> detections,
         IReadOnlyDictionary<string, MlScore> mlScores,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        LiveCheck? liveCheck = null)
     {
         ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(detections);
@@ -67,7 +70,7 @@ public sealed class PdfReportService
                     .FontColor(Colors.Grey.Darken4));
 
                 page.Header().Element(c => ComposeHeader(c, job));
-                page.Content().Element(c => ComposeContent(c, job, detections, mlScores, version));
+                page.Content().Element(c => ComposeContent(c, job, detections, mlScores, version, liveCheck));
                 page.Footer().Element(c => ComposeFooter(c, generatedAt, version));
             });
         });
@@ -105,13 +108,18 @@ public sealed class PdfReportService
         AnalysisJob job,
         IReadOnlyList<Detection> detections,
         IReadOnlyDictionary<string, MlScore> mlScores,
-        string version)
+        string version,
+        LiveCheck? liveCheck)
     {
         container.PaddingVertical(8).Column(col =>
         {
             col.Spacing(14);
 
             col.Item().Element(c => RenderExecutiveSummary(c, job, detections));
+            if (liveCheck is not null)
+            {
+                col.Item().Element(c => RenderLiveCheck(c, liveCheck));
+            }
             col.Item().Element(c => RenderMitreCoverage(c, detections));
             col.Item().Element(c => RenderTopDetections(c, detections, mlScores));
             col.Item().Element(c => RenderFullTable(c, detections, mlScores));
@@ -249,6 +257,46 @@ public sealed class PdfReportService
                     }
                 });
             }
+        });
+    }
+
+    private static void RenderLiveCheck(IContainer container, LiveCheck check)
+    {
+        container.Column(col =>
+        {
+            col.Spacing(6);
+            col.Item().Text("今も続いているか（診断時の状態）").FontSize(13).Bold();
+            col.Item().Border(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(10).Column(inner =>
+            {
+                inner.Spacing(4);
+                inner.Item().Text(LiveCheckText.Headline(check)).Bold();
+                foreach (var section in LiveCheckText.Sections(check))
+                {
+                    inner.Item().PaddingTop(2).Text($"■ {LiveCheckText.StatusLabel(section.Status)}").Bold();
+                    foreach (var line in section.Lines)
+                    {
+                        inner.Item().PaddingLeft(12).Text(line);
+                    }
+                }
+                if (LiveCheckText.Advice(check) is { } advice)
+                {
+                    inner.Item().Text(advice).FontColor(Colors.Red.Darken2);
+                }
+
+                var omissions = LiveCheckText.Omissions(check);
+                if (omissions.Count > 0)
+                {
+                    inner.Item().PaddingTop(4).Text("確認できなかった範囲").Bold();
+                    foreach (var line in omissions)
+                    {
+                        inner.Item().Text($"・{line}");
+                    }
+                }
+                inner.Item().PaddingTop(4).Text(LiveCheckText.Scope);
+                inner.Item().Text(
+                        $"{check.CollectedAtUtc.LocalDateTime:yyyy-MM-dd HH:mm:ss} 時点。{LiveCheckText.Limitation}")
+                    .FontSize(8).FontColor(Colors.Grey.Darken1);
+            });
         });
     }
 

@@ -5,6 +5,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using MudBlazor;
 using MudBlazor.Services;
+using Solo.Core.Live;
+using Solo.Core.Live.Windows;
 using Solo.Core.Ml;
 using Solo.Core.Services;
 using Solo.Core.Services.Analyzers;
@@ -32,6 +34,8 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        WpfElevationService.WaitForPreviousInstance(e.Args);
+
         // QuestPDF Community License: Solo is free-distribution, so we
         // qualify under the open-source / small-business clause. This call
         // must run before any PDF generation; setting it once at startup
@@ -93,11 +97,20 @@ public partial class App : Application
                 sp.GetRequiredService<ILogger<SoloDatabase>>());
         });
 
+        // 「現在の状態チェック」。LiveCheckService は直近 1 回分の生データを保持するため singleton。
+        services.AddSingleton<ILiveStateReader, WindowsLiveStateReader>();
+        services.AddSingleton<ILiveStateCollector>(sp => new LiveStateCollector(
+            sp.GetRequiredService<ILiveStateReader>(),
+            sp.GetRequiredService<ILogger<LiveStateCollector>>()));
+        services.AddSingleton<ILiveCorrelator, LiveCorrelator>();
+        services.AddSingleton<LiveCheckService>();
+
         // Solo.UI services (file picker, analysis runner, PDF report).
         // The host registers WpfFilePickerService BEFORE AddSoloUiServices
         // so the TryAdd inside the extension picks it up instead of the
         // default no-op fallback.
         services.AddSingleton<IFilePickerService, WpfFilePickerService>();
+        services.AddSingleton<IElevationService, WpfElevationService>();
         services.AddSoloUiServices();
 
         services.AddLogging(logging =>
@@ -114,5 +127,8 @@ public partial class App : Application
         var mainWindow = new MainWindow();
         MainWindow = mainWindow;
         mainWindow.Show();
+
+        // 前回の診断中に終了していると、イベントログの写しが一時領域に残っている。
+        _ = Task.Run(() => LocalEventLogScanner.DeleteLeftoverSnapshots());
     }
 }

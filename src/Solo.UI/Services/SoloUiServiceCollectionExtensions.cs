@@ -22,6 +22,7 @@ public static class SoloUiServiceCollectionExtensions
     {
         // TryAdd so hosts can pre-register a different file picker.
         services.TryAddSingleton<IFilePickerService, NoOpFilePickerService>();
+        services.TryAddSingleton<IElevationService, NoOpElevationService>();
         services.AddSingleton<IAnalysisJobRunner, AnalysisJobRunner>();
         services.AddSingleton<PdfReportService>();
         // 非専門家向けの検出説明プロバイダ (状態を持たない静的ルックアップ)。

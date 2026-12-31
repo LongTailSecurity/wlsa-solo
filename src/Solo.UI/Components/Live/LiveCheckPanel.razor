@@ -1,0 +1,168 @@
+@*
+    「今も続いているか」: イベントログの検出と、診断時の PC の状態を突き合わせた結果。
+    一覧（プロセスなど）は折りたたみ、引数は既定で隠す。
+*@
+<MudPaper Class="pa-4" Outlined="true">
+    <MudStack Spacing="3">
+        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+            <MudIcon Icon="@Icons.Material.Filled.TrackChanges" Color="Color.Primary" />
+            <MudText Typo="Typo.h6">今も続いているか</MudText>
+            <MudSpacer />
+            <MudText Typo="Typo.caption">
+                @Check.CollectedAtUtc.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss") 時点
+            </MudText>
+        </MudStack>
+
+        <MudText Typo="Typo.subtitle1"><b>@LiveCheckText.Headline(Check)</b></MudText>
+
+        @foreach (var entry in _sections)
+        {
+            <MudStack Row="true" Spacing="2" AlignItems="AlignItems.Start">
+                <LiveStatusIcon Status="@entry.Status" />
+                <div>
+                    <MudText Typo="Typo.body2"><b>@LiveCheckText.StatusLabel(entry.Status)</b></MudText>
+                    @foreach (var line in entry.Lines)
+                    {
+                        <MudText Typo="Typo.body2" Style="word-break: break-word;">@line</MudText>
+                    }
+                </div>
+            </MudStack>
+        }
+
+        @if (LiveCheckText.Advice(Check) is { } advice)
+        {
+            <MudAlert Severity="@(HasActive ? MudBlazor.Severity.Error : MudBlazor.Severity.Warning)" Dense="true">
+                @advice
+            </MudAlert>
+        }
+
+        <div>
+            @if (_omissions.Count > 0)
+            {
+                <MudText Typo="Typo.subtitle2">確認できなかった範囲</MudText>
+                <ul style="margin: 4px 0 8px 24px; list-style: disc;">
+                    @foreach (var line in _omissions)
+                    {
+                        <li><MudText Typo="Typo.body2">@line</MudText></li>
+                    }
+                </ul>
+            }
+            <MudText Typo="Typo.body2">@LiveCheckText.Scope</MudText>
+            <MudText Typo="Typo.caption">@LiveCheckText.Limitation</MudText>
+        </div>
+
+        @if (!string.IsNullOrEmpty(SavedPath))
+        {
+            <MudAlert Severity="MudBlazor.Severity.Success" Dense="true">
+                <div style="word-break: break-all;">保存しました: @SavedPath</div>
+                <div>
+                    渡すときは、まず「@LiveSnapshotExporter.SharedFileName」だけを渡してください。
+                    「@LiveSnapshotExporter.RawDirectoryName」にはパスワードなどが含まれることがあります。
+                </div>
+            </MudAlert>
+        }
+
+        @if (Snapshot is not null)
+        {
+            <MudStack Row="true" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.SaveAlt"
+                           Disabled="@IsSaving"
+                           OnClick="OnSave">
+                    専門家に渡すために保存
+                </MudButton>
+                @if (CanElevate)
+                {
+                    <MudButton Variant="Variant.Text"
+                               StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                               OnClick="OnElevate">
+                        管理者として開き直す
+                    </MudButton>
+                }
+            </MudStack>
+            <MudText Typo="Typo.caption">
+                下の詳細データは保存していません。Solo を閉じるか、もう一度診断すると消えます。
+            </MudText>
+
+            <MudExpansionPanels Elevation="0" MultiExpansion="true">
+                <MudExpansionPanel Text="@($"詳細データ: 通信（{Snapshot.Connections.Count:N0} 件）")">
+                    <MudTable T="LiveConnection" Items="@Snapshot.Connections" Dense="true" RowsPerPage="10">
+                        <HeaderContent>
+                            <MudTh>相手</MudTh>
+                            <MudTh>この PC のポート</MudTh>
+                            <MudTh>プロセス</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.RemoteAddress : @context.RemotePort</MudTd>
+                            <MudTd>@context.LocalPort</MudTd>
+                            <MudTd>@ProcessName(context.ProcessId)</MudTd>
+                        </RowTemplate>
+                        <PagerContent>
+                            <MudTablePager PageSizeOptions="@PageSizes" RowsPerPageString="表示件数" />
+                        </PagerContent>
+                    </MudTable>
+                </MudExpansionPanel>
+                <MudExpansionPanel Text="@($"詳細データ: プロセス（{Snapshot.Processes.Count:N0} 件）")">
+                    <MudSwitch T="bool" @bind-Value="_showArguments" Color="Color.Warning"
+                               Label="引数も表示する（パスワードなどが含まれることがあります）" />
+                    <MudTable T="LiveProcess" Items="@Snapshot.Processes" Dense="true" RowsPerPage="10">
+                        <HeaderContent>
+                            <MudTh>ID</MudTh>
+                            <MudTh>名前</MudTh>
+                            <MudTh>開始</MudTh>
+                            <MudTh>場所</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.ProcessId</MudTd>
+                            <MudTd>
+                                @context.Name@(Snapshot.SelfProcessIds.Contains(context.ProcessId) ? "（Solo 自身）" : null)
+                            </MudTd>
+                            <MudTd>@context.StartTimeUtc?.LocalDateTime.ToString("MM-dd HH:mm:ss")</MudTd>
+                            <MudTd Style="word-break: break-all;">
+                                @((_showArguments ? context.CommandLine : null) ?? context.Path ?? "（読めませんでした）")
+                            </MudTd>
+                        </RowTemplate>
+                        <PagerContent>
+                            <MudTablePager PageSizeOptions="@PageSizes" RowsPerPageString="表示件数" />
+                        </PagerContent>
+                    </MudTable>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+        }
+    </MudStack>
+</MudPaper>
+
+@code {
+    private static readonly int[] PageSizes = { 10, 25, 50 };
+
+    [Parameter, EditorRequired] public LiveCheck Check { get; set; } = default!;
+
+    /// <summary>生の一覧。アプリを開き直した後などは <c>null</c> で、その場合は保存ボタンも出さない。</summary>
+    [Parameter] public LiveSnapshot? Snapshot { get; set; }
+
+    [Parameter] public bool CanElevate { get; set; }
+    [Parameter] public bool IsSaving { get; set; }
+    [Parameter] public string? SavedPath { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnElevate { get; set; }
+
+    private IReadOnlyList<LiveCorrelationSection> _sections = Array.Empty<LiveCorrelationSection>();
+    private IReadOnlyList<string> _omissions = Array.Empty<string>();
+    private Dictionary<int, string> _processNames = new();
+    private bool _showArguments;
+
+    private bool HasActive => _sections.Any(g => g.Status == LiveStatus.StillActive);
+
+    protected override void OnParametersSet()
+    {
+        _sections = LiveCheckText.Sections(Check);
+        _omissions = LiveCheckText.Omissions(Check);
+        _processNames = Snapshot?.Processes
+            .GroupBy(p => p.ProcessId)
+            .ToDictionary(g => g.Key, g => g.First().Name) ?? new();
+    }
+
+    private string ProcessName(int id) =>
+        _processNames.TryGetValue(id, out var name) ? $"{name} ({id})" : $"不明 ({id})";
+}

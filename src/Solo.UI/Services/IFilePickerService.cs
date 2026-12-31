@@ -24,4 +24,7 @@ public interface IFilePickerService
     /// the user chose, or <c>null</c> on cancel.
     /// </summary>
     Task<string?> PickSaveLocationAsync(string defaultFileName, string filter);
+
+    /// <summary>フォルダを選ぶ画面を出す。選んだフォルダの絶対パス、取り消した場合は <c>null</c>。</summary>
+    Task<string?> PickFolderAsync(string title);
 }

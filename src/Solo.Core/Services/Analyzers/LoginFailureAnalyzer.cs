@@ -83,8 +83,10 @@ public sealed class LoginFailureAnalyzer : ICriticalEventAnalyzer
             _userIpWindows[userIpKey] = window;
         }
 
-        window.Add(ts);
+        // 古い記録を先に捨てる。5 分間失敗がなければ空になり、次の攻撃をまた検出できる。
+        // 追加した後に捨てると空にならず、同じ相手の 2 回目以降の攻撃を見逃す。
         window.Trim(ts - WindowSize);
+        window.Add(ts);
 
         if (window.Count >= BruteForceThreshold && !window.AlreadyEmitted)
         {
@@ -113,8 +115,8 @@ public sealed class LoginFailureAnalyzer : ICriticalEventAnalyzer
                 _ipWindows[sourceIp] = stuffing;
             }
 
-            stuffing.Add(ts, userName ?? "(unknown)");
             stuffing.Trim(ts - WindowSize);
+            stuffing.Add(ts, userName ?? "(unknown)");
 
             if (stuffing.DistinctUserCount >= CredentialStuffingUserThreshold && !stuffing.AlreadyEmitted)
             {

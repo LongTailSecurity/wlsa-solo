@@ -3,6 +3,7 @@
 @implements IDisposable
 @inject IFilePickerService Picker
 @inject IAnalysisJobRunner Runner
+@inject IElevationService Elevation
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
 
@@ -27,11 +28,35 @@
                     <MudStack Spacing="1">
                         <MudText Typo="Typo.h6">この PC のログをワンクリック診断</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Default">
-                            Windows の主要イベントログ（Security / System / PowerShell / Defender / Sysmon）を自動取得して診断します。
+                            Windows の主要イベントログ（Security / System / PowerShell / Defender / Sysmon）を自動取得し、
+                            見つかった不審な項目が今も続いているかを、実行中のプロセスや通信と突き合わせて確認します。
                         </MudText>
-                        <MudText Typo="Typo.caption" Color="Color.Secondary">
-                            ※ Security / Sysmon ログも含めて完全診断するには、WLSA Solo を右クリック →「管理者として実行」で起動してください。
-                        </MudText>
+                        @if (!Elevation.IsElevated)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                ※ 現在は一般権限です。Security / Sysmon ログと、一部のプロセスは確認できません。
+                                @if (!Elevation.CanRestart)
+                                {
+                                    <span>すべて診断するには、WLSA Solo を右クリック →「管理者として実行」で起動してください。</span>
+                                }
+                            </MudText>
+                            @if (Elevation.CanRestart)
+                            {
+                                <div>
+                                    <MudButton Variant="Variant.Text"
+                                               Color="Color.Primary"
+                                               Size="Size.Small"
+                                               StartIcon="@Icons.Material.Filled.AdminPanelSettings"
+                                               Disabled="@_isRunning"
+                                               OnClick="OnElevateClicked">
+                                        管理者として開き直す
+                                    </MudButton>
+                                </div>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                    別の管理者アカウントで開いた場合、これまでの解析履歴は表示されません（元のアカウントには残っています）。
+                                </MudText>
+                            }
+                        }
                     </MudStack>
                 </MudStack>
             </MudItem>
@@ -210,6 +235,21 @@
         {
             _isRunning = false;
             StateHasChanged();
+        }
+    }
+
+    private void OnElevateClicked()
+    {
+        try
+        {
+            if (!Elevation.RestartAsAdministrator())
+            {
+                Snackbar.Add("開き直しを取り消しました。このまま一般権限で診断できます。", MudBlazor.Severity.Info);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"管理者として開き直せませんでした: {ex.Message}", MudBlazor.Severity.Error);
         }
     }
 

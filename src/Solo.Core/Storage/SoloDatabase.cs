@@ -1,13 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Solo.Core.Live;
 using Solo.Core.Models;
 using Solo.Core.Storage.Migrations;
 
@@ -39,6 +42,7 @@ public sealed class SoloDatabase : ISoloDatabase, IDisposable
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = false,
+        Converters = { new JsonStringEnumConverter() },
     };
 
     static SoloDatabase()
@@ -403,6 +407,98 @@ WHERE job_id = @JobId;";
     }
 
     /// <inheritdoc />
+    public async Task SaveLiveCheckAsync(string jobId, LiveCheck check, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+        ArgumentNullException.ThrowIfNull(check);
+
+        await using var lease = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        var connection = lease.Connection;
+        await using var tx = (SqliteTransaction)await connection
+            .BeginTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        // 途中で失敗した場合は、コミットされないまま tx が破棄されてロールバックする。
+        const string upsertCheckSql = @"
+DELETE FROM live_correlations WHERE job_id = @JobId;
+INSERT INTO live_checks (job_id, collected_at, os_boot_time, is_elevated, omissions)
+VALUES (@JobId, @CollectedAt, @OsBootTime, @IsElevated, @Omissions)
+ON CONFLICT(job_id) DO UPDATE SET
+    collected_at = excluded.collected_at,
+    os_boot_time = excluded.os_boot_time,
+    is_elevated = excluded.is_elevated,
+    omissions = excluded.omissions;";
+        await connection.ExecuteAsync(new CommandDefinition(
+            upsertCheckSql,
+            new
+            {
+                JobId = jobId,
+                CollectedAt = check.CollectedAtUtc.ToString("O", CultureInfo.InvariantCulture),
+                OsBootTime = check.OsBootTimeUtc.ToString("O", CultureInfo.InvariantCulture),
+                IsElevated = check.IsElevated ? 1 : 0,
+                Omissions = JsonSerializer.Serialize(check.Omissions, JsonOptions),
+            },
+            transaction: tx,
+            cancellationToken: cancellationToken)).ConfigureAwait(false);
+
+        const string insertCorrelationSql = @"
+INSERT INTO live_correlations (correlation_id, job_id, source_detection_id, status, summary, facts)
+VALUES (@CorrelationId, @JobId, @SourceDetectionId, @Status, @Summary, @Facts);";
+        foreach (var c in check.Correlations)
+        {
+            await connection.ExecuteAsync(new CommandDefinition(
+                insertCorrelationSql,
+                new
+                {
+                    c.CorrelationId,
+                    JobId = jobId,
+                    c.SourceDetectionId,
+                    Status = c.Status.ToString(),
+                    c.Summary,
+                    Facts = JsonSerializer.Serialize(c.Facts, JsonOptions),
+                },
+                transaction: tx,
+                cancellationToken: cancellationToken)).ConfigureAwait(false);
+        }
+
+        await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<LiveCheck?> GetLiveCheckAsync(string jobId, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+
+        await using var lease = await OpenAsync(cancellationToken).ConfigureAwait(false);
+        var row = await lease.Connection.QuerySingleOrDefaultAsync<LiveCheckRow>(new CommandDefinition(
+            "SELECT collected_at, os_boot_time, is_elevated, omissions FROM live_checks WHERE job_id = @JobId;",
+            new { JobId = jobId },
+            cancellationToken: cancellationToken)).ConfigureAwait(false);
+        if (row is null)
+        {
+            return null;
+        }
+
+        var correlations = await lease.Connection.QueryAsync<LiveCorrelationRow>(new CommandDefinition(
+            @"SELECT correlation_id, source_detection_id, status, summary, facts
+FROM live_correlations WHERE job_id = @JobId ORDER BY rowid;",
+            new { JobId = jobId },
+            cancellationToken: cancellationToken)).ConfigureAwait(false);
+
+        return new LiveCheck(
+            ParseDateTime(row.CollectedAt),
+            ParseDateTime(row.OsBootTime),
+            row.IsElevated != 0,
+            JsonSerializer.Deserialize<List<LiveOmission>>(row.Omissions, JsonOptions) ?? new(),
+            correlations.Select(c => new LiveCorrelation(
+                c.CorrelationId,
+                c.SourceDetectionId,
+                Enum.TryParse<LiveStatus>(c.Status, out var status) ? status : LiveStatus.Unknown,
+                c.Summary,
+                JsonSerializer.Deserialize<Dictionary<string, string?>>(c.Facts, JsonOptions) ?? new())).ToList());
+    }
+
+    /// <inheritdoc />
     public void Dispose()
     {
         // We do not own the shared connection — the caller does.
@@ -501,6 +597,23 @@ WHERE job_id = @JobId;";
         public double ThreatProbability { get; set; }
         public double RiskScore { get; set; }
         public double OverallScore { get; set; }
+    }
+
+    private sealed class LiveCheckRow
+    {
+        public string CollectedAt { get; set; } = string.Empty;
+        public string OsBootTime { get; set; } = string.Empty;
+        public long IsElevated { get; set; }
+        public string Omissions { get; set; } = "[]";
+    }
+
+    private sealed class LiveCorrelationRow
+    {
+        public string CorrelationId { get; set; } = string.Empty;
+        public string SourceDetectionId { get; set; } = string.Empty;
+        public string Status { get; set; } = string.Empty;
+        public string Summary { get; set; } = string.Empty;
+        public string Facts { get; set; } = "{}";
     }
 
     private sealed class ConnectionLease : IAsyncDisposable

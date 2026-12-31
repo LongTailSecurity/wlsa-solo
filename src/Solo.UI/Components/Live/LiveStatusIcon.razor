@@ -1,0 +1,24 @@
+@* 突き合わせの判定を示す小さな印。色だけに頼らず、形と説明文でも区別する。 *@
+<MudTooltip Text="@LiveCheckText.StatusLabel(Status)">
+    <MudIcon Icon="@Icon" Color="@Color" Size="Size.Small" Title="@LiveCheckText.StatusLabel(Status)" />
+</MudTooltip>
+
+@code {
+    [Parameter, EditorRequired] public LiveStatus Status { get; set; }
+
+    private string Icon => Status switch
+    {
+        LiveStatus.StillActive => Icons.Material.Filled.Error,
+        LiveStatus.Possible => Icons.Material.Filled.Warning,
+        LiveStatus.Changed => Icons.Material.Filled.PublishedWithChanges,
+        LiveStatus.NotObserved => Icons.Material.Outlined.Circle,
+        _ => Icons.Material.Filled.HelpOutline,
+    };
+
+    private Color Color => Status switch
+    {
+        LiveStatus.StillActive => Color.Error,
+        LiveStatus.Possible or LiveStatus.Changed => Color.Warning,
+        _ => Color.Default,
+    };
+}

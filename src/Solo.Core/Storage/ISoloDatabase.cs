@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using Solo.Core.Live;
 using Solo.Core.Models;
 
 namespace Solo.Core.Storage;
@@ -55,4 +56,16 @@ public interface ISoloDatabase
     /// </summary>
     Task<IReadOnlyDictionary<string, MlScore>> GetMlScoresAsync(
         string jobId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 「現在の状態チェック」の結果を保存する。同じジョブの既存の結果は置き換える。
+    /// <see cref="SaveAnalysisJobAsync"/> は検出を消して入れ直し、突き合わせ結果も連動して消えるため、
+    /// 必ずその後に呼ぶこと。
+    /// </summary>
+    Task SaveLiveCheckAsync(string jobId, LiveCheck check, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 「現在の状態チェック」の結果を読む。外部ファイルの解析や、この機能がない版のジョブでは <c>null</c>。
+    /// </summary>
+    Task<LiveCheck?> GetLiveCheckAsync(string jobId, CancellationToken cancellationToken);
 }

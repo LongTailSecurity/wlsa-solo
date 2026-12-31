@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Solo.Core.Services;
@@ -62,6 +65,184 @@ public class LocalPcScanTests
             {
                 Directory.Delete(fakeLogDir, recursive: true);
             }
+        }
+    }
+
+    [Fact]
+    public void DeleteLeftoverSnapshots_RemovesOnlySnapshotsNobodyIsUsing()
+    {
+        var root = Directory.CreateTempSubdirectory("solo_leftover_").FullName;
+        string Make(string name, bool withLock, int ageDays = 0)
+        {
+            var dir = Path.Combine(root, name);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "Security.evtx"), "x");
+            if (withLock) File.WriteAllText(Path.Combine(dir, "in-use.lock"), "");
+            Directory.SetLastWriteTimeUtc(dir, DateTime.UtcNow.AddDays(-ageDays));
+            return dir;
+        }
+        string Name() => $"WLSA_Solo_Scan_{Guid.NewGuid():N}";
+
+        try
+        {
+            var crashed = Make(Name(), withLock: true);
+            var inUse = Make(Name(), withLock: true, ageDays: 3);
+            var oldVersion = Make(Name(), withLock: false, ageDays: 2);
+            var oldVersionMaybeInUse = Make(Name(), withLock: false);
+            var notOurs = Make("WLSA_Solo_Scan_backup", withLock: true, ageDays: 9);
+            var withUnknownFile = Make(Name(), withLock: true);
+            var unknownFile = Path.Combine(withUnknownFile, "memo.txt");
+            File.WriteAllText(unknownFile, "x");
+
+            using (new FileStream(Path.Combine(inUse, "in-use.lock"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                LocalEventLogScanner.DeleteLeftoverSnapshots(root).Should().Be(2);
+            }
+
+            Directory.Exists(crashed).Should().BeFalse();
+            Directory.Exists(oldVersion).Should().BeFalse();
+            File.Exists(Path.Combine(inUse, "Security.evtx")).Should().BeTrue();
+            File.Exists(Path.Combine(oldVersionMaybeInUse, "Security.evtx")).Should().BeTrue();
+            File.Exists(Path.Combine(notOurs, "Security.evtx")).Should().BeTrue();
+            File.Exists(unknownFile).Should().BeTrue();
+
+            LocalEventLogScanner.DeleteLeftoverSnapshots(root).Should().Be(1, "使い終わった写しは次の機会に消える");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void DeleteLeftoverSnapshots_KeepsARunningSnapshot_AndIgnoresAMissingRoot()
+    {
+        using var logs = new LockedLogDirectory("System.evtx");
+        using var snapshot = LocalEventLogScanner.CreateSnapshots(logs.Path);
+
+        LocalEventLogScanner.DeleteLeftoverSnapshots();
+        Directory.Exists(snapshot.TempDirectory).Should().BeTrue();
+
+        LocalEventLogScanner.DeleteLeftoverSnapshots(Path.Combine(logs.Path, "none")).Should().Be(0);
+    }
+
+    [Fact]
+    public void CreateSnapshots_WhenFileCopyIsDenied_FallsBackToChannelExport()
+    {
+        using var logs = new LockedLogDirectory(
+            "System.evtx",
+            "Security.evtx",
+            "Microsoft-Windows-PowerShell%4Operational.evtx");
+        var requestedChannels = new List<string>();
+
+        using var snapshot = LocalEventLogScanner.CreateSnapshots(
+            logs.Path,
+            (channel, destination) =>
+            {
+                requestedChannels.Add(channel);
+                if (channel == "Security")
+                {
+                    return false; // API でも権限不足
+                }
+                File.Exists(destination).Should().BeFalse("書き出し先が残っていると API が失敗する");
+                File.WriteAllText(destination, "exported:" + channel);
+                return true;
+            });
+
+        requestedChannels.Should().BeEquivalentTo(
+            "System", "Security", "Microsoft-Windows-PowerShell/Operational");
+        snapshot.Snapshots.Select(s => s.DisplayName).Should().BeEquivalentTo("System", "PowerShell");
+        snapshot.SkippedForPermission.Should().Equal("Security");
+        snapshot.MissingLogs.Should().BeEquivalentTo("Windows Defender", "Sysmon");
+        File.ReadAllText(snapshot.Snapshots.Single(s => s.DisplayName == "PowerShell").SnapshotPath)
+            .Should().Be("exported:Microsoft-Windows-PowerShell/Operational");
+    }
+
+    [Fact]
+    public void CreateSnapshots_WhenFileCopySucceeds_DoesNotUseChannelExport()
+    {
+        using var logs = new LockedLogDirectory();
+        File.WriteAllText(Path.Combine(logs.Path, "System.evtx"), "copied");
+
+        using var snapshot = LocalEventLogScanner.CreateSnapshots(
+            logs.Path,
+            (_, _) => throw new InvalidOperationException("コピーできるログで呼んではならない"));
+
+        File.ReadAllText(snapshot.Snapshots.Single().SnapshotPath).Should().Be("copied");
+    }
+
+    [Fact]
+    public void CreateSnapshots_WithExplicitDirectory_NeverReadsThisPcsLiveLogs()
+    {
+        // 別の PC から持ってきたフォルダを指定したとき、この PC のログにすり替わってはならない。
+        using var logs = new LockedLogDirectory("System.evtx");
+
+        using var snapshot = LocalEventLogScanner.CreateSnapshots(logs.Path);
+
+        snapshot.Snapshots.Should().BeEmpty();
+        snapshot.SkippedForPermission.Should().Equal("System");
+    }
+
+    [Fact]
+    public async Task WindowsEventLogExporter_WritesFileTheParserCanRead()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var dir = Directory.CreateTempSubdirectory("solo_export_").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "System.evtx");
+            // System は必ず記録があり、一般権限でも API 経由なら読める。
+            WindowsEventLogExporter.TryExport("System", path).Should().BeTrue();
+
+            var parsed = 0;
+            await foreach (var record in new EvtxParser().ReadAsync(path, CancellationToken.None))
+            {
+                record.Channel.Should().Be("System");
+                if (++parsed == 100)
+                {
+                    break;
+                }
+            }
+            parsed.Should().BeGreaterThan(0);
+
+            WindowsEventLogExporter
+                .TryExport("WLSA-No-Such-Channel/Operational", Path.Combine(dir, "none.evtx"))
+                .Should().BeFalse();
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    /// <summary>指定したログを排他ロックし、ファイルコピーが失敗する状況を作る。</summary>
+    private sealed class LockedLogDirectory : IDisposable
+    {
+        private readonly List<FileStream> _locks = new();
+
+        public LockedLogDirectory(params string[] lockedFiles)
+        {
+            Path = Directory.CreateTempSubdirectory("solo_lockedlogs_").FullName;
+            foreach (var name in lockedFiles)
+            {
+                _locks.Add(new FileStream(
+                    System.IO.Path.Combine(Path, name),
+                    FileMode.CreateNew,
+                    FileAccess.ReadWrite,
+                    FileShare.None));
+            }
+        }
+
+        public string Path { get; }
+
+        public void Dispose()
+        {
+            _locks.ForEach(l => l.Dispose());
+            Directory.Delete(Path, recursive: true);
         }
     }
 

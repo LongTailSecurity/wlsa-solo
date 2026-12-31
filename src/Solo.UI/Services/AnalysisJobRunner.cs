@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using Solo.Core.Live;
 using Solo.Core.Models;
 using Solo.Core.Services;
 using Solo.Core.Storage;
@@ -23,6 +24,7 @@ public sealed class AnalysisJobRunner : IAnalysisJobRunner
 {
     private readonly IEvtxAnalyzer _analyzer;
     private readonly ISoloDatabase _database;
+    private readonly LiveCheckService _liveCheck;
     private readonly ILogger<AnalysisJobRunner> _logger;
     private readonly object _gate = new();
     private int _isRunning;
@@ -30,10 +32,12 @@ public sealed class AnalysisJobRunner : IAnalysisJobRunner
     public AnalysisJobRunner(
         IEvtxAnalyzer analyzer,
         ISoloDatabase database,
+        LiveCheckService liveCheck,
         ILogger<AnalysisJobRunner> logger)
     {
         _analyzer = analyzer ?? throw new ArgumentNullException(nameof(analyzer));
         _database = database ?? throw new ArgumentNullException(nameof(database));
+        _liveCheck = liveCheck ?? throw new ArgumentNullException(nameof(liveCheck));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -86,6 +90,15 @@ public sealed class AnalysisJobRunner : IAnalysisJobRunner
             Publish(new AnalysisProgressEvent
             {
                 Stage = "initializing",
+                Message = "この PC の現在の状態を確認中...",
+            });
+
+            // 通信やプロセスは時間とともに消えるため、ログのコピーより先に取得する。
+            var liveSnapshot = await _liveCheck.CollectAsync(cancellationToken).ConfigureAwait(false);
+
+            Publish(new AnalysisProgressEvent
+            {
+                Stage = "initializing",
                 Message = "この PC のイベントログを収集中...",
             });
 
@@ -111,6 +124,10 @@ public sealed class AnalysisJobRunner : IAnalysisJobRunner
             }
 
             var scannedNames = snapshot.Snapshots.Select(s => s.DisplayName).ToList();
+            var unreadLogs = new[] { ("System", LiveItem.SystemLog), ("Security", LiveItem.SecurityLog) }
+                .Where(log => !scannedNames.Contains(log.Item1))
+                .Select(log => log.Item2)
+                .ToList();
             var snapshotPaths = snapshot.Snapshots.Select(s => s.SnapshotPath).ToList();
             var displayName = $"このPCの自動診断 ({string.Join(", ", scannedNames)})";
 
@@ -118,7 +135,8 @@ public sealed class AnalysisJobRunner : IAnalysisJobRunner
                 enableMl,
                 () => _analyzer.AnalyzeBatchAsync(snapshotPaths, displayName, enableMl, cancellationToken),
                 displayName,
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken,
+                onSaved: r => _liveCheck.CompleteAsync(r.JobId, liveSnapshot, r.Detections, unreadLogs)).ConfigureAwait(false);
 
             return new LocalScanOutcome
             {
@@ -185,7 +203,8 @@ public sealed class AnalysisJobRunner : IAnalysisJobRunner
         bool enableMl,
         Func<Task<EvtxAnalysisResult>> work,
         string label,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<EvtxAnalysisResult, Task>? onSaved = null)
     {
         var stagePulse = new[] { "parsing", "analyzing", "scoring" };
         var pulseIndex = 0;
@@ -248,6 +267,11 @@ public sealed class AnalysisJobRunner : IAnalysisJobRunner
             {
                 await _database.SaveMlScoresAsync(job.JobId, result.MlScores, cancellationToken)
                     .ConfigureAwait(false);
+            }
+
+            if (onSaved is not null)
+            {
+                await onSaved(result).ConfigureAwait(false);
             }
 
             Publish(new AnalysisProgressEvent

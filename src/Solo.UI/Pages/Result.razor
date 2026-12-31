@@ -7,6 +7,8 @@
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
 @inject PdfReportService Pdf
+@inject LiveCheckService LiveCheckRunner
+@inject IElevationService Elevation
 @inject ILogger<Result> Logger
 
 <PageTitle>解析結果 - WLSA Solo</PageTitle>
@@ -83,6 +85,17 @@ else
             </MudItem>
         </MudGrid>
 
+        @if (_liveCheck is not null)
+        {
+            <LiveCheckPanel Check="@_liveCheck"
+                            Snapshot="@_liveSnapshot"
+                            CanElevate="@Elevation.CanRestart"
+                            IsSaving="@_savingLive"
+                            SavedPath="@_savedLivePath"
+                            OnSave="OnSaveLive"
+                            OnElevate="OnElevate" />
+        }
+
         <MudPaper Class="pa-4" Outlined="true">
             <MudGrid Spacing="2" AlignItems="AlignItems.End">
                 <MudItem xs="12" md="4">
@@ -154,7 +167,15 @@ else
                     </HeaderContent>
                     <RowTemplate>
                         <MudTd><SeverityBadge Severity="@MapSeverity(context.Severity)" /></MudTd>
-                        <MudTd><code>@context.RuleId</code></MudTd>
+                        <MudTd>
+                            <MudStack Row="true" Spacing="1" AlignItems="AlignItems.Center">
+                                <code>@context.RuleId</code>
+                                @if (_liveByDetection.TryGetValue(context.DetectionId, out var live))
+                                {
+                                    <LiveStatusIcon Status="@live.Status" />
+                                }
+                            </MudStack>
+                        </MudTd>
                         <MudTd>@context.EventId</MudTd>
                         <MudTd>
                             <MudText Typo="Typo.caption">
@@ -210,6 +231,11 @@ else
         new Dictionary<string, MlScore>(StringComparer.Ordinal);
     private int _criticalCount;
     private int _uniqueMitreCount;
+    private LiveCheck? _liveCheck;
+    private LiveSnapshot? _liveSnapshot;
+    private Dictionary<string, LiveCorrelation> _liveByDetection = new(StringComparer.Ordinal);
+    private bool _savingLive;
+    private string? _savedLivePath;
 
     private readonly Dictionary<DetectionSeverity, bool> _severityFilter =
         new()
@@ -247,6 +273,12 @@ else
                     .SelectMany(d => d.MitreTechniques)
                     .Distinct(StringComparer.Ordinal)
                     .Count();
+                _liveCheck = await Db.GetLiveCheckAsync(JobId, CancellationToken.None);
+                _liveSnapshot = LiveCheckRunner.GetRetainedSnapshot(JobId);
+                _liveByDetection = _liveCheck?.Correlations
+                    .GroupBy(c => c.SourceDetectionId, StringComparer.Ordinal)
+                    .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal)
+                    ?? new(StringComparer.Ordinal);
             }
         }
         catch (Exception ex)
@@ -275,6 +307,7 @@ else
         {
             ["Detection"] = d,
             ["MlScore"] = _mlScores.TryGetValue(d.DetectionId, out var s) ? s : null,
+            ["Live"] = _liveByDetection.GetValueOrDefault(d.DetectionId),
         };
         var options = new DialogOptions
         {
@@ -283,6 +316,76 @@ else
             MaxWidth = MaxWidth.Medium,
         };
         await Dialog.ShowAsync<DetectionDetailDialog>(d.RuleId, parameters, options);
+    }
+
+    private async Task OnSaveLive()
+    {
+        if (_liveSnapshot is null || _savingLive) return;
+        var folder = await Picker.PickFolderAsync("保存先のフォルダを選択（USB メモリなど、この PC の外を推奨）");
+        if (string.IsNullOrEmpty(folder)) return;
+
+        if (LiveSnapshotExporter.IsInsideOneDrive(folder) &&
+            !await ConfirmAsync(
+                "OneDrive への保存",
+                "選んだフォルダは OneDrive の中にあります。保存すると、パスワードなどが含まれる可能性のある原本も自動でクラウドに送られます。"
+                + "USB メモリなど別の場所を選ぶことをおすすめします。",
+                "このまま保存"))
+        {
+            return;
+        }
+
+        _savingLive = true;
+        try
+        {
+            _savedLivePath = await LiveSnapshotExporter.ExportAsync(
+                folder, _liveSnapshot, _liveCheck, _detections, AppVersionInfo.Version, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Live snapshot export failed");
+            Snackbar.Add($"保存に失敗しました: {ex.Message}", MudBlazor.Severity.Error);
+        }
+        finally
+        {
+            _savingLive = false;
+        }
+    }
+
+    private async Task OnElevate()
+    {
+        if (_savedLivePath is null &&
+            !await ConfirmAsync(
+                "管理者として開き直す",
+                "Solo を開き直すと、今の詳細データ（プロセスや通信の一覧）は消えます。"
+                + "残したい場合は、キャンセルして先に「専門家に渡すために保存」を押してください。"
+                + "別の管理者アカウントで開いた場合、これまでの解析履歴は表示されませんが、元のアカウントには残っています。",
+                "保存せずに開き直す"))
+        {
+            return;
+        }
+
+        try
+        {
+            Elevation.RestartAsAdministrator();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Restart as administrator failed");
+            Snackbar.Add($"管理者として開き直せませんでした: {ex.Message}", MudBlazor.Severity.Error);
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string text, string buttonText)
+    {
+        var parameters = new DialogParameters
+        {
+            ["ContentText"] = text,
+            ["ButtonText"] = buttonText,
+            ["Color"] = Color.Warning,
+        };
+        var dialog = await Dialog.ShowAsync<ConfirmDialog>(
+            title, parameters, new DialogOptions { CloseButton = true, MaxWidth = MaxWidth.Small });
+        return await dialog.Result is { Canceled: false };
     }
 
     private async Task OnExportCsv()
@@ -315,7 +418,7 @@ else
         StateHasChanged();
         try
         {
-            var bytes = await Pdf.GenerateAsync(_job, _detections, _mlScores, CancellationToken.None);
+            var bytes = await Pdf.GenerateAsync(_job, _detections, _mlScores, CancellationToken.None, _liveCheck);
             await System.IO.File.WriteAllBytesAsync(path, bytes);
             Snackbar.Add($"PDF レポートを保存しました ({bytes.Length / 1024} KB)", MudBlazor.Severity.Success);
         }

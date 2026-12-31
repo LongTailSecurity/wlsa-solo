@@ -106,4 +106,46 @@ public class LoginFailureAnalyzerTests
 
         detections.Count(d => d.RuleId == "BRUTE_FORCE_4625").Should().Be(1);
     }
+
+    [Fact]
+    public void ReportsAttackAgain_WhenItComesBackAfterAQuietPeriod()
+    {
+        var analyzer = new LoginFailureAnalyzer();
+        var t0 = new DateTimeOffset(2025, 1, 15, 14, 0, 0, TimeSpan.Zero);
+
+        var detections = new List<Detection>();
+        for (var day = 0; day < 3; day++)
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                // 総当たり（同じ利用者）と、利用者名を変える試行（別の接続元）を同時に行う。
+                var ts = t0.AddDays(day).AddSeconds(i * 5);
+                detections.AddRange(analyzer.OnRecord(TestHelpers.FailedLogon(ts, sourceIp: "203.0.113.7")));
+                detections.AddRange(analyzer.OnRecord(
+                    TestHelpers.FailedLogon(ts, user: $"user{i}", sourceIp: "203.0.113.8")));
+            }
+        }
+
+        detections.Where(d => d.RuleId == "BRUTE_FORCE_4625").Select(d => d.DetectedAt.Day)
+            .Should().Equal(15, 16, 17);
+        detections.Where(d => d.RuleId == "CREDENTIAL_STUFFING_4625").Select(d => d.DetectedAt.Day)
+            .Should().Equal(15, 16, 17);
+    }
+
+    [Fact]
+    public void ReportsContinuousAttackOnce_EvenWhenTheCountFluctuatesAroundTheThreshold()
+    {
+        var analyzer = new LoginFailureAnalyzer();
+        var t0 = new DateTimeOffset(2025, 1, 15, 14, 0, 0, TimeSpan.Zero);
+
+        var detections = new List<Detection>();
+        var ts = t0;
+        for (var i = 0; i < 90; i++)
+        {
+            detections.AddRange(analyzer.OnRecord(TestHelpers.FailedLogon(ts, recordId: i)));
+            ts = ts.AddSeconds(i % 7 < 4 ? 58 : 92); // 5 分間の件数が 4 と 5 の間を行き来する間隔
+        }
+
+        detections.Count(d => d.RuleId == "BRUTE_FORCE_4625").Should().Be(1);
+    }
 }
