@@ -1,4 +1,4 @@
-# WLSA Solo (v0.1.0-beta.3)
+# WLSA Solo (v0.1.0-beta.4)
 
 **Windows イベントログ (.evtx) のオフライン・スタンドアロン解析＆セキュリティ診断ツール**
 
@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET 8](https://img.shields.io/badge/.NET-8.0-blueviolet)](https://dotnet.microsoft.com/)
 [![Build](https://github.com/LongTailSecurity/wlsa-solo/actions/workflows/build.yml/badge.svg)](https://github.com/LongTailSecurity/wlsa-solo/actions/workflows/build.yml)
-[![Status: Public Beta](https://img.shields.io/badge/Release-v0.1.0--beta.3-blue)](https://github.com/LongTailSecurity/wlsa-solo/releases)
+[![Status: Public Beta](https://img.shields.io/badge/Release-v0.1.0--beta.4-blue)](https://github.com/LongTailSecurity/wlsa-solo/releases)
 
 > **English Overview**: **WLSA Solo** is an open-source, offline Windows Event Log (`.evtx`) forensics and security diagnostic tool built with .NET 8 and Blazor Hybrid (WPF). It performs one-click local log scans or analyzes exported `.evtx` files using rule-based detection (Windows standard logs, Critical Events, and Sysmon), MITRE ATT&amp;CK mapping, ONNX ML inference, and PDF/CSV reporting. Event logs and results never leave your PC. Binaries are currently unsigned. See [CODE_SIGNING_POLICY.md](CODE_SIGNING_POLICY.md) for signing status and privacy details.
 
@@ -16,7 +16,7 @@
 
 ## デモ・ベータ版公開＆フィードバックのお願い
 
-現在 **v0.1.0-beta.3（デモ・プレビュー版）** として公開しています。
+現在 **v0.1.0-beta.4（デモ・プレビュー版）** として公開しています。
 操作性・誤検知（フォルスポジティブ）・追加してほしい検出ルール・レポートの見やすさなど、ぜひ率直なご意見をお聞かせください。
 
 - **ご意見・ご要望・バグ報告**: [GitHub Issues](https://github.com/LongTailSecurity/wlsa-solo/issues)
@@ -29,9 +29,9 @@
 - **この PC のワンクリック自動診断**: Security / System / PowerShell / Windows Defender / Sysmon ログを自動収集して横断解析
 - **現在の状態チェック（v0.1.0-beta.3 で追加）**: ワンクリック診断のときに、実行中のプロセス・通信・ログオン中の利用者・サービスを確認し、ログで見つかった「不審なサービスの登録」と「ログイン失敗の多発」が**今も続いているか**を表示。専門家に渡すための記録も保存可能
 - **外部 EVTX ファイル解析**: 「ファイルを選択」から別 PC で取得した `.evtx` ファイルを指定して解析 (Eric Zimmerman/Evtx パーサー)
-- **Windows 標準ログ 11 ルール**: 監査ログ消去 (1102 / 104)、不審なサービス登録 (7045)、スケジュールタスク作成 (4698)、アカウント追加・権限昇格、Defender 検知・無効化、RDP ログオンなどを検出
-- **Critical Events 検出**: 4625 (ログイン失敗・ブルートフォース / Credential Stuffing) / 4720 (アカウント作成) / 4104 (PowerShell 不審コマンド)
-- **Sysmon 解析 (8 サブアナライザ)**: EID 1, 3, 7, 10, 11, 12, 13, 14, 22（LSASS アクセス、不審プロセス、DGA ドメイン、レジストリ永続化など）
+- **Windows 標準ログ 19 ルール**: 監査ログ消去 (1102 / 104)、不審なサービス登録 (7045 / 4697)、スケジュールタスク作成 (4698)、アカウント追加・権限昇格、Defender の検知・無効化・除外の追加、バックアップの破壊などを検出
+- **Critical Events 検出**: 4625 (ログイン失敗・ブルートフォース / Credential Stuffing) / 4624 (失敗が続いた直後のログイン成功) / 4720 (アカウント作成) / 4104 (PowerShell 不審コマンド)
+- **Sysmon 解析 (8 サブアナライザ)**: EID 1, 3, 7, 10, 11, 12, 13, 14, 17, 22（LSASS アクセス、不審プロセス、DGA ドメイン、レジストリ永続化、Defender や UAC の無効化、攻撃ツールのパイプなど）
 - **日本語アラート解説ガイド**: 各検出に対し「何が起きたか / なぜ注意が必要か / いま何をすべきか」を非専門家にも分かりやすく表示
 - **MITRE ATT&CK マッピング & コンテキスト判定**: 時間帯・アカウント属性・ホスト情報から重要度を自動調整
 - **ONNX 機械学習推論 (ON/OFF 切替可)**: scikit-learn 4 モデルアンサンブル（異常検知・挙動分析・脅威分類・リスクスコア）をオフライン実行
@@ -50,7 +50,7 @@
 
 ## 使い方（ポータブル版）
 
-1. [Releases](https://github.com/LongTailSecurity/wlsa-solo/releases) から最新の `WLSA-Solo-v0.1.0-beta.3-win-x64.zip` をダウンロードします。
+1. [Releases](https://github.com/LongTailSecurity/wlsa-solo/releases) から最新の `WLSA-Solo-v0.1.0-beta.4-win-x64.zip` をダウンロードします。
 2. 任意のフォルダに ZIP を展開します。
 3. `WLSA.Solo.exe` を起動します。
 4. メニューの **「PC 診断 / 解析」** から以下いずれかを実行します：
@@ -78,6 +78,7 @@
 
 - 通常ユーザー権限のままでも起動し、外部 `.evtx` ファイルの解析や一部標準ログの診断は実行できます。
 - **Security ログや Sysmon ログを含めて PC 全体を完全診断する場合**は、`WLSA.Solo.exe` を右クリック → **「管理者として実行」** で起動してください。
+- コマンドの検出には、Sysmon か、Windows の「プロセス作成の監査」でコマンドラインを記録する設定が必要です。どちらもない PC では、コマンドの記録そのものが残りません。
 - 普段と別の管理者アカウントで起動した場合、解析履歴はそのアカウントのものになり、これまでの履歴は表示されません（元のアカウントには残っています）。
 
 ---
@@ -92,7 +93,7 @@
 - **改ざんチェック (SHA-256)**: Releases ページに同梱されている `.sha256` ファイルを使い、PowerShell で整合性を確認できます。
 
 ```powershell
-Get-FileHash .\WLSA-Solo-v0.1.0-beta.3-win-x64.zip -Algorithm SHA256
+Get-FileHash .\WLSA-Solo-v0.1.0-beta.4-win-x64.zip -Algorithm SHA256
 ```
 
 ---

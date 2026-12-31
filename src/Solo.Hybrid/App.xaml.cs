@@ -7,11 +7,7 @@ using MudBlazor;
 using MudBlazor.Services;
 using Solo.Core.Live;
 using Solo.Core.Live.Windows;
-using Solo.Core.Ml;
 using Solo.Core.Services;
-using Solo.Core.Services.Analyzers;
-using Solo.Core.Services.Analyzers.Sysmon;
-using Solo.Core.Services.Context;
 using Solo.Core.Services.Export;
 using Solo.Core.Storage;
 using Solo.Hybrid.Services;
@@ -60,30 +56,9 @@ public partial class App : Application
         // Shared theme palette.
         services.AddSingleton<WlsaTheme>();
 
-        // Domain services. Phase C-2b registers the full analyzer set:
-        // 4625 (login failure), 4720 (account creation), 4104 (PowerShell),
-        // and the Sysmon analyzer (EIDs 1, 3, 7, 10, 11, 12, 13, 14, 22).
-        // The analyzers are registered as transients because they hold
-        // per-run state (sliding windows).
-        services.AddSingleton<EvtxParser>();
-        services.AddTransient<ICriticalEventAnalyzer, LoginFailureAnalyzer>();
-        services.AddTransient<ICriticalEventAnalyzer, AccountCreationAnalyzer>();
-        services.AddTransient<ICriticalEventAnalyzer, PowerShellAnalyzer>();
-        services.AddTransient<ICriticalEventAnalyzer, SysmonAnalyzer>();
-        services.AddTransient<ICriticalEventAnalyzer, WindowsStandardThreatAnalyzer>();
-        services.AddSingleton<IThreatContextProvider, ThreatContextProvider>();
-        services.AddSingleton<ContextAwareEnricher>();
+        // 解析と検出の部品。テストが同じ登録を確かめられるように Solo.Core に置いている。
+        services.AddSoloAnalysis();
         services.AddSingleton<ICsvExporter, CsvExporter>();
-
-        // Phase C-3: ONNX-backed ML inference. Both registrations are
-        // singletons because InferenceSession is thread-safe and expensive
-        // to construct. If the .onnx files are absent, OnnxThreatModelInference
-        // surfaces IsAvailable=false and the analyzer skips ML enrichment
-        // gracefully — no DI failure path needed here.
-        services.AddSingleton<IMlFeatureExtractor, MlFeatureExtractor>();
-        services.AddSingleton<IThreatModelInference, OnnxThreatModelInference>();
-
-        services.AddTransient<IEvtxAnalyzer, EvtxAnalyzer>();
 
         // SQLite persistence: solo.db lives under %LOCALAPPDATA%/WLSA/Solo/.
         services.AddSingleton<ISoloDatabase>(sp =>

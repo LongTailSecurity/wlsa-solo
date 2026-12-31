@@ -70,7 +70,7 @@ public class MlIntegrationTests
             new PowerShellAnalyzer(),
             new Solo.Core.Services.Analyzers.Sysmon.SysmonAnalyzer(),
         };
-        var enricher = new ContextAwareEnricher(new ThreatContextProvider());
+        var enricher = new ContextAwareEnricher(new ThreatContextProvider(TimeZoneInfo.Utc));
         return new EvtxAnalyzer(parser, analyzers, logger: null,
             enricher: enricher, database: db, mlInference: mlInference);
     }

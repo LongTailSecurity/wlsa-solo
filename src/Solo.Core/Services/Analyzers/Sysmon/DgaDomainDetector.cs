@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 
@@ -36,17 +37,36 @@ public static class DgaDomainDetector
     /// <param name="Entropy">Shannon entropy of the label, in bits per character.</param>
     /// <param name="ConsonantRatio">Fraction of consonants in the label.</param>
     /// <param name="DigitRatio">Fraction of digits in the label.</param>
+    /// <param name="ParentDomain">
+    /// ランダムなのがサブドメインだけのとき、その登録ドメイン (例: <c>amazonaws.com</c>)。
+    /// 登録ドメイン自体がランダムなときは null。
+    /// </param>
     public readonly record struct DgaEvaluation(
         bool IsDga,
         string Label,
         double Entropy,
         double ConsonantRatio,
-        double DigitRatio);
+        double DigitRatio,
+        string? ParentDomain = null);
+
+    /// <summary>国別ドメインの下で、組織の種類を表すラベル (co.jp、com.au など)。</summary>
+    private static readonly HashSet<string> CountrySecondLevels = new(StringComparer.Ordinal)
+    {
+        "co", "com", "ne", "net", "or", "org", "ac", "edu", "ed", "go", "gov", "gob", "gr", "lg", "ad",
+    };
+
+    /// <summary>誰でもすぐに名前を取れるため、その下のラベルを登録ドメインと同じに扱うもの。</summary>
+    private static readonly HashSet<string> FreeHostSuffixes = new(StringComparer.Ordinal)
+    {
+        "duckdns.org", "ddns.net", "no-ip.org", "no-ip.com", "no-ip.biz", "hopto.org", "zapto.org",
+        "sytes.net", "dynu.net", "ngrok.io", "ngrok.app", "ngrok-free.app", "ngrok-free.dev",
+        "localhost.run", "serveo.net", "loca.lt",
+    };
 
     /// <summary>
-    /// Run all DGA heuristics against <paramref name="domain"/>. The TLD is
-    /// stripped before scoring; <c>www.</c> is also removed because public
-    /// suffixes are usually short, low-entropy, and would skew the ratios.
+    /// Run all DGA heuristics against <paramref name="domain"/>. 登録ドメインを先に見て、
+    /// 当てはまらなければ左端のラベルを見る。DGA が作るのは登録ドメインで、クラウドの正規の
+    /// サービスはサブドメインに長いランダムな名前を使うため、両者を区別して返す。
     /// </summary>
     public static DgaEvaluation Evaluate(string? domain)
     {
@@ -61,11 +81,38 @@ public static class DgaDomainDetector
             trimmed = trimmed.Substring(4);
         }
 
-        // Use the first label (left-most) — this is typically the part that
-        // a DGA generates. We deliberately do not try to follow the public
-        // suffix list; that would add a heavy dependency for marginal gain.
-        var firstLabel = trimmed.Split('.')[0];
+        var labels = trimmed.Split('.');
+        var registered = RegisteredLabelIndex(labels);
+        if (registered >= 0)
+        {
+            var own = EvaluateLabel(labels[registered]);
+            if (own.IsDga || registered == 0)
+            {
+                return own;
+            }
+        }
 
+        var first = EvaluateLabel(labels[0]);
+        return first with { ParentDomain = registered > 0 ? string.Join('.', labels[registered..]) : "(local)" };
+    }
+
+    /// <summary>登録ドメインのラベルの位置。社内の名前など、登録ドメインがないときは -1。</summary>
+    private static int RegisteredLabelIndex(string[] labels)
+    {
+        if (labels.Length < 2 || labels[^1] is "local" or "lan" or "home" or "internal" or "arpa")
+        {
+            return -1;
+        }
+
+        var suffixHasTwoLabels =
+            (labels[^1].Length == 2 && CountrySecondLevels.Contains(labels[^2])) ||
+            FreeHostSuffixes.Contains(labels[^2] + "." + labels[^1]);
+        return Math.Max(0, labels.Length - (suffixHasTwoLabels ? 3 : 2));
+    }
+
+    private static DgaEvaluation EvaluateLabel(string label)
+    {
+        var firstLabel = DecodeInternationalized(label);
         if (firstLabel.Length < MinLabelLength)
         {
             return new DgaEvaluation(false, firstLabel, 0, 0, 0);
@@ -79,6 +126,24 @@ public static class DgaDomainDetector
                         || digitRatio >= DigitRatioThreshold);
 
         return new DgaEvaluation(isDga, firstLabel, entropy, consonantRatio, digitRatio);
+    }
+
+    /// <summary>日本語ドメインなどの表記 (xn--...) は、変換後の文字がランダムに見えるので元に戻す。</summary>
+    private static string DecodeInternationalized(string label)
+    {
+        if (!label.StartsWith("xn--", StringComparison.Ordinal))
+        {
+            return label;
+        }
+
+        try
+        {
+            return new IdnMapping().GetUnicode(label);
+        }
+        catch (ArgumentException)
+        {
+            return label;
+        }
     }
 
     /// <summary>

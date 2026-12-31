@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using Solo.Core.Models;
 
@@ -22,8 +23,12 @@ public sealed class SysmonAnalyzer : ICriticalEventAnalyzer
     {
     }
 
-    /// <summary>Create the analyzer with explicit sub-analyzers (for tests).</summary>
-    public SysmonAnalyzer(IEnumerable<ISysmonSubAnalyzer> subAnalyzers)
+    /// <summary>
+    /// Create the analyzer with explicit sub-analyzers (for tests).
+    /// public にしないこと。DI は引数の多い public コンストラクターを選び、未登録の
+    /// <see cref="IEnumerable{T}"/> には空の一覧を渡すため、Sysmon の検出がすべて止まる。
+    /// </summary>
+    internal SysmonAnalyzer(IEnumerable<ISysmonSubAnalyzer> subAnalyzers)
     {
         ArgumentNullException.ThrowIfNull(subAnalyzers);
 
@@ -62,7 +67,7 @@ public sealed class SysmonAnalyzer : ICriticalEventAnalyzer
 
         if (!SysmonEventData.IsSysmonRecord(record))
         {
-            // Sysmon EventIDs (1, 3, 7, 10, 11, 12, 13, 14, 22) overlap with
+            // Sysmon EventIDs (1, 3, 7, 10, 11, 12, 13, 14, 17, 22) overlap with
             // unrelated providers (e.g. Security 4625 ≠ Sysmon 22). Skip
             // anything that isn't actually from the Sysmon provider.
             yield break;
@@ -75,12 +80,73 @@ public sealed class SysmonAnalyzer : ICriticalEventAnalyzer
 
         foreach (var detection in sub.Analyze(record))
         {
+            if (detection.RuleId == DnsQueryAnalyzer.RandomSubdomainRuleId)
+            {
+                HoldRandomSubdomain(detection);
+                continue;
+            }
+
             yield return detection;
         }
     }
 
     /// <inheritdoc />
-    public IEnumerable<Detection> Drain() => Array.Empty<Detection>();
+    public IEnumerable<Detection> Drain()
+    {
+        foreach (var group in _randomSubdomains.Values)
+        {
+            var many = group.Names.Count >= ManySubdomains;
+            var evidence = new Dictionary<string, string?>(group.First.Evidence, StringComparer.Ordinal)
+            {
+                ["QueryCount"] = group.Count.ToString(CultureInfo.InvariantCulture),
+                ["DistinctNames"] = group.Names.Count.ToString(CultureInfo.InvariantCulture) + (many ? "+" : string.Empty),
+            };
+            yield return group.First with
+            {
+                Severity = many ? DetectionSeverity.Medium : group.First.Severity,
+                Description = $"{group.First.Description}, {group.Count} queries",
+                Evidence = evidence,
+            };
+        }
+
+        _randomSubdomains.Clear();
+    }
+
+    /// <inheritdoc />
+    public void Reset() => _randomSubdomains.Clear();
+
+    /// <summary>
+    /// ランダムなサブドメインの検出を、プログラムと親ドメインごとに 1 件へまとめる。
+    /// 正規のクラウドは同じ名前に何度もつなぐ。違う名前が次々に出るのは、DNS でデータを
+    /// 持ち出す手口に近いので、その場合は Medium のままにする。
+    /// </summary>
+    private void HoldRandomSubdomain(Detection detection)
+    {
+        var key = (detection.ComputerName, detection.Evidence["Image"], detection.Evidence["ParentDomain"]);
+        if (!_randomSubdomains.TryGetValue(key, out var group))
+        {
+            _randomSubdomains[key] = group = new RandomSubdomainGroup(detection);
+        }
+
+        group.Count++;
+        if (group.Names.Count < ManySubdomains)
+        {
+            group.Names.Add(detection.Evidence["QueryName"] ?? string.Empty);
+        }
+    }
+
+    private const int ManySubdomains = 20;
+
+    private readonly Dictionary<(string? Computer, string? Image, string? Parent), RandomSubdomainGroup> _randomSubdomains = new();
+
+    private sealed class RandomSubdomainGroup(Detection first)
+    {
+        public Detection First { get; } = first;
+
+        public int Count { get; set; }
+
+        public HashSet<string> Names { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
 
     private static IEnumerable<ISysmonSubAnalyzer> BuildDefaultSubAnalyzers() =>
         new ISysmonSubAnalyzer[]
@@ -92,5 +158,6 @@ public sealed class SysmonAnalyzer : ICriticalEventAnalyzer
             new FileCreatedAnalyzer(),
             new RegistryEventAnalyzer(),
             new DnsQueryAnalyzer(),
+            new PipeEventAnalyzer(),
         };
 }

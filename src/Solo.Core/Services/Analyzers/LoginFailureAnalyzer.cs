@@ -6,7 +6,7 @@ using Solo.Core.Models;
 namespace Solo.Core.Services.Analyzers;
 
 /// <summary>
-/// EventID 4625 (failed logon) analyzer. Implements three sub-rules:
+/// EventID 4625 (failed logon) / 4624 (successful logon) analyzer. Sub-rules:
 /// <list type="bullet">
 ///   <item><c>BRUTE_FORCE_4625</c>:
 ///     ≥5 failures from the same source IP / user inside a 5-minute window.</item>
@@ -14,6 +14,8 @@ namespace Solo.Core.Services.Analyzers;
 ///     a single failed logon between 22:00 and 06:00 host-local equivalent UTC.</item>
 ///   <item><c>CREDENTIAL_STUFFING_4625</c>:
 ///     ≥3 distinct user names tried from the same source IP inside 5 minutes.</item>
+///   <item><c>BRUTE_FORCE_SUCCESS_4624</c>:
+///     a successful logon right after repeated failures from the same source.</item>
 /// </list>
 /// Brute force / credential stuffing are emitted at most once per
 /// (key × window) so the dashboard does not see duplicate cards.
@@ -21,19 +23,33 @@ namespace Solo.Core.Services.Analyzers;
 public sealed class LoginFailureAnalyzer : ICriticalEventAnalyzer
 {
     private const int FailedLogonEventId = 4625;
+    private const int SuccessfulLogonEventId = 4624;
     private const int BruteForceThreshold = 5;
+    private const int ManyFailuresThreshold = 10;
     private const int CredentialStuffingUserThreshold = 3;
     private static readonly TimeSpan WindowSize = TimeSpan.FromMinutes(5);
 
     /// <inheritdoc />
     public IReadOnlySet<int> SupportedEventIds { get; } =
-        new HashSet<int> { FailedLogonEventId };
+        new HashSet<int> { FailedLogonEventId, SuccessfulLogonEventId };
+
+    // 失敗がやんでから成功するまでの間も追えるよう、総当たりの 5 分より長く覚えておく。
+    private static readonly TimeSpan SuccessWindowSize = TimeSpan.FromMinutes(15);
+
+    // 対話・ネットワーク・ロック解除・平文・リモート・キャッシュ。サービスやバッチは対象外。
+    private static readonly HashSet<string> UserLogonTypes = new(StringComparer.Ordinal)
+    {
+        "2", "3", "7", "8", "10", "11",
+    };
 
     private static readonly IReadOnlyList<string> Mitre = new[] { "T1110.001", "T1078" };
 
     private readonly TimeZoneInfo _timeZone;
     private readonly Dictionary<string, FailureWindow> _userIpWindows = new(StringComparer.Ordinal);
     private readonly Dictionary<string, StuffingWindow> _ipWindows = new(StringComparer.Ordinal);
+
+    private readonly Dictionary<string, FailureWindow> _recentByUserIp = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, StuffingWindow> _recentByIp = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>既定はシステムローカルタイムゾーンを用いて営業時間外を判定する。</summary>
     public LoginFailureAnalyzer(TimeZoneInfo? timeZone = null)
@@ -44,6 +60,15 @@ public sealed class LoginFailureAnalyzer : ICriticalEventAnalyzer
     /// <inheritdoc />
     public IEnumerable<Detection> OnRecord(EvtxEventRecord record)
     {
+        if (record.EventId == SuccessfulLogonEventId)
+        {
+            if (EvaluateSuccess(record) is { } success)
+            {
+                yield return success;
+            }
+            yield break;
+        }
+
         if (record.EventId != FailedLogonEventId)
         {
             yield break;
@@ -55,6 +80,8 @@ public sealed class LoginFailureAnalyzer : ICriticalEventAnalyzer
                        ?? "(unknown)";
         var computer = record.Computer;
         var ts = record.TimeCreated;
+
+        RememberFailure(userName, sourceIp, ts);
 
         // Off-hours: emit immediately, no aggregation needed.
         if (IsOffHours(ts))
@@ -140,6 +167,116 @@ public sealed class LoginFailureAnalyzer : ICriticalEventAnalyzer
 
     /// <inheritdoc />
     public IEnumerable<Detection> Drain() => Array.Empty<Detection>();
+
+    /// <inheritdoc />
+    public void Reset()
+    {
+        _userIpWindows.Clear();
+        _ipWindows.Clear();
+        _recentByUserIp.Clear();
+        _recentByIp.Clear();
+    }
+
+    private void RememberFailure(string userName, string? sourceIp, DateTimeOffset ts)
+    {
+        var cutoff = ts - SuccessWindowSize;
+        var key = RecentKey(userName, sourceIp);
+        if (!_recentByUserIp.TryGetValue(key, out var byUser))
+        {
+            _recentByUserIp[key] = byUser = new FailureWindow();
+        }
+        byUser.Trim(cutoff);
+        byUser.Add(ts);
+
+        if (IsRemote(sourceIp))
+        {
+            if (!_recentByIp.TryGetValue(sourceIp!, out var byIp))
+            {
+                _recentByIp[sourceIp!] = byIp = new StuffingWindow();
+            }
+            byIp.Trim(cutoff);
+            byIp.Add(ts, userName);
+        }
+    }
+
+    /// <summary>
+    /// 失敗が続いた直後の成功を探す。本人の入力ミスでも起きるので、
+    /// 1 人の 5〜9 回は High、本人では考えにくい回数や人数のときだけ Critical にする。
+    /// </summary>
+    private Detection? EvaluateSuccess(EvtxEventRecord record)
+    {
+        var userName = record.EventData.GetValueOrDefault("TargetUserName");
+        if (string.IsNullOrEmpty(userName) ||
+            userName.EndsWith('$') ||
+            !UserLogonTypes.Contains(record.EventData.GetValueOrDefault("LogonType") ?? string.Empty))
+        {
+            return null;
+        }
+
+        var sourceIp = NormalizeIp(record.EventData.GetValueOrDefault("IpAddress"));
+        var ts = record.TimeCreated;
+        var cutoff = ts - SuccessWindowSize;
+        var key = RecentKey(userName, sourceIp);
+
+        var userFailures = 0;
+        if (_recentByUserIp.TryGetValue(key, out var byUser))
+        {
+            byUser.Trim(cutoff);
+            userFailures = byUser.Count;
+        }
+
+        var triedUsers = 0;
+        if (IsRemote(sourceIp) && _recentByIp.TryGetValue(sourceIp!, out var byIp))
+        {
+            byIp.Trim(cutoff);
+            triedUsers = byIp.DistinctUserCount;
+        }
+
+        var manyUsers = triedUsers >= CredentialStuffingUserThreshold;
+        if (userFailures < BruteForceThreshold && !manyUsers)
+        {
+            return null;
+        }
+
+        // 1 回の攻撃につき 1 件だけ出す。
+        _recentByUserIp.Remove(key);
+        if (manyUsers)
+        {
+            _recentByIp.Remove(sourceIp!);
+        }
+
+        var evidence = new Dictionary<string, string?>(
+            BuildEvidence(record, sourceIp, userFailures), StringComparer.Ordinal);
+        if (manyUsers)
+        {
+            evidence["TriedUserCount"] = triedUsers.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return new Detection(
+            DetectionId: NewId(),
+            RuleId: "BRUTE_FORCE_SUCCESS_4624",
+            Severity: manyUsers || userFailures >= ManyFailuresThreshold
+                ? DetectionSeverity.Critical
+                : DetectionSeverity.High,
+            EventId: SuccessfulLogonEventId,
+            DetectedAt: ts,
+            ComputerName: record.Computer,
+            UserName: userName,
+            Description:
+                $"Successful logon for '{userName}' from {sourceIp ?? "this computer"} after " +
+                (manyUsers
+                    ? $"failures against {triedUsers} different accounts"
+                    : $"{userFailures} failed attempts") +
+                $" within {SuccessWindowSize.TotalMinutes:0} minutes",
+            MitreTechniques: Mitre,
+            Evidence: evidence);
+    }
+
+    private static string RecentKey(string userName, string? sourceIp) =>
+        userName + "@" + (IsRemote(sourceIp) ? sourceIp : "local");
+
+    private static bool IsRemote(string? sourceIp) =>
+        sourceIp is not null && !sourceIp.StartsWith("127.", StringComparison.Ordinal);
 
     private static IReadOnlyDictionary<string, string?> BuildEvidence(
         EvtxEventRecord record,

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text.RegularExpressions;
+using System.Linq;
 using Solo.Core.Models;
 
 namespace Solo.Core.Services.Analyzers;
@@ -10,7 +10,7 @@ namespace Solo.Core.Services.Analyzers;
 /// Sysmon 非導入環境の Windows 標準イベントログ（Security / System / Windows Defender）から
 /// 代表的な侵入・永続化・防御回避・ランサムウェア兆候を検知するアナライザー。
 /// </summary>
-public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyzer
+public sealed class WindowsStandardThreatAnalyzer : ICriticalEventAnalyzer
 {
     private static readonly HashSet<int> SupportedIds = new()
     {
@@ -25,14 +25,23 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
         5001, // Windows Defender リアルタイム保護無効化
         1116, // Windows Defender マルウェア検出
         1117, // Windows Defender マルウェア対処実施
+        1118, // Windows Defender マルウェア対処失敗
+        1119, // Windows Defender マルウェア対処失敗 (重大)
+        4697, // サービスインストール (Security)
+        4765, // SID 履歴の追加
+        4766, // SID 履歴の追加の失敗
+        4794, // ディレクトリサービス復元モードのパスワード設定
+        5007, // Windows Defender 設定変更
+        5010, // Windows Defender スパイウェア検査の無効化
+        5012, // Windows Defender ウイルス検査の無効化
     };
 
-    private static readonly string[] SuspiciousServiceTokens =
-    {
-        "powershell", "pwsh", "cmd.exe", "mshta", "rundll32",
-        "regsvr32", "wscript", "cscript", "certutil", "bitsadmin",
-        "psexec", @"\users\", @"\temp\", @"\programdata\", @"\appdata\",
-    };
+    // 同じサービス登録が System 7045 と Security 4697 の両方に残るときの、時刻のずれの許容範囲。
+    private static readonly TimeSpan ServiceDuplicateWindow = TimeSpan.FromMinutes(1);
+
+    // ログは 1 ファイルずつ読むため、どちらが先に来ても結果が同じになるよう最後にまとめて照合する。
+    private readonly List<(string Key, DateTimeOffset Time)> _services7045 = new();
+    private readonly List<(string Key, Detection Detection)> _pending4697 = new();
 
     private static readonly string[] PrivilegedGroupNames =
     {
@@ -50,16 +59,6 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
         "wscript", "certutil", "-enc", "http://", "https://",
         @"\users\", @"\temp\",
     };
-
-    private static readonly string[] ShadowCopyTokens =
-    {
-        "vssadmin delete shadows",
-        "wmic shadowcopy delete",
-        "bcdedit /set recoveryenabled no",
-        "wbadmin delete catalog",
-    };
-
-    private static readonly Regex PowerShellEncodedRegex = PsEncodedRegex();
 
     /// <inheritdoc />
     public IReadOnlySet<int> SupportedEventIds => SupportedIds;
@@ -99,6 +98,7 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
                 break;
 
             case 7045:
+                _services7045.Add((ServiceKey(record, "ImagePath"), record.TimeCreated));
                 foreach (var d in AnalyzeServiceInstall(record))
                 {
                     yield return d;
@@ -154,11 +154,137 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
                     description: "Windows Defender took action against detected malware",
                     mitre: new[] { "T1204" });
                 break;
+
+            case 1118 or 1119 when IsDefender(record):
+                yield return BuildDetection(
+                    record,
+                    ruleId: "DEFENDER_ACTION_FAILED_1118",
+                    severity: DetectionSeverity.High,
+                    description: $"Windows Defender failed to act on detected malware (EventID {record.EventId})",
+                    mitre: new[] { "T1204" },
+                    extraEvidence: Pick(record, "Threat Name", "Path", "Action Name", "Error Description"));
+                break;
+
+            case 5007 when IsDefender(record):
+                if (DefenderExclusionRules.Evaluate(record.EventData.GetValueOrDefault("New Value")) is { } exclusion)
+                {
+                    yield return BuildDetection(
+                        record,
+                        ruleId: "DEFENDER_EXCLUSION_5007",
+                        severity: exclusion.Severity,
+                        description: $"Windows Defender exclusion added: {exclusion.Kind} '{exclusion.Target}'",
+                        mitre: new[] { "T1562.001" },
+                        extraEvidence: Pick(record, "Old Value", "New Value"));
+                }
+                break;
+
+            case 5010 or 5012 when IsDefender(record):
+                yield return BuildDetection(
+                    record,
+                    ruleId: "DEFENDER_SCAN_DISABLED_5010",
+                    severity: DetectionSeverity.High,
+                    description: $"Windows Defender malware scanning was disabled (EventID {record.EventId})",
+                    mitre: new[] { "T1562.001" });
+                break;
+
+            case 4697 when IsSecurity(record):
+                Hold4697(record);
+                break;
+
+            case 4765 or 4766 when IsSecurity(record):
+                var target = record.EventData.GetValueOrDefault("TargetUserName");
+                yield return BuildDetection(
+                    record,
+                    ruleId: "SID_HISTORY_ADDED_4765",
+                    severity: DetectionSeverity.High,
+                    description: record.EventId == 4765
+                        ? $"SID history was added to account '{target}'"
+                        : $"An attempt to add SID history to account '{target}' failed",
+                    mitre: new[] { "T1134.005" },
+                    extraEvidence: Pick(record, "SourceUserName", "TargetUserName", "SubjectUserName"));
+                break;
+
+            case 4794 when IsSecurity(record):
+                yield return BuildDetection(
+                    record,
+                    ruleId: "DSRM_PASSWORD_SET_4794",
+                    severity: DetectionSeverity.High,
+                    description: "An attempt was made to set the Directory Services Restore Mode password",
+                    mitre: new[] { "T1098" },
+                    extraEvidence: Pick(record, "SubjectUserName", "Workstation", "Status"));
+                break;
         }
     }
 
     /// <inheritdoc />
-    public IEnumerable<Detection> Drain() => Array.Empty<Detection>();
+    public IEnumerable<Detection> Drain()
+    {
+        var remaining = _pending4697
+            .Where(p => !_services7045.Any(s =>
+                s.Key == p.Key && (s.Time - p.Detection.DetectedAt).Duration() <= ServiceDuplicateWindow))
+            .Select(p => p.Detection)
+            .ToList();
+        Reset();
+        return remaining;
+    }
+
+    /// <inheritdoc />
+    public void Reset()
+    {
+        _services7045.Clear();
+        _pending4697.Clear();
+    }
+
+    private void Hold4697(EvtxEventRecord record)
+    {
+        var serviceName = record.EventData.GetValueOrDefault("ServiceName") ?? "(unknown)";
+        var imagePath = record.EventData.GetValueOrDefault("ServiceFileName") ?? string.Empty;
+        var serviceType = record.EventData.GetValueOrDefault("ServiceType") ?? string.Empty;
+        if (ServiceInstallRules.Evaluate(imagePath, serviceType) is not { } severity)
+        {
+            return;
+        }
+
+        _pending4697.Add((ServiceKey(record, "ServiceFileName"), BuildDetection(
+            record,
+            ruleId: "SUSPICIOUS_SERVICE_4697",
+            severity: severity,
+            description: $"Suspicious service '{serviceName}' installed ({imagePath})",
+            mitre: new[] { "T1543.003" },
+            extraEvidence: new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["ServiceName"] = serviceName,
+                ["ImagePath"] = imagePath,
+                ["ServiceType"] = serviceType,
+                ["Actor"] = record.EventData.GetValueOrDefault("SubjectUserName"),
+            })));
+    }
+
+    private static string ServiceKey(EvtxEventRecord record, string pathField) =>
+        ((record.EventData.GetValueOrDefault("ServiceName") ?? string.Empty).Trim() + "|" +
+         (record.EventData.GetValueOrDefault(pathField) ?? string.Empty).Trim().Trim('"'))
+        .ToUpperInvariant();
+
+    // イベント ID は提供元ごとに別の意味を持つので、提供元かチャンネルを確かめる。
+    private static bool IsDefender(EvtxEventRecord record) =>
+        Mentions(record.Channel, "Windows Defender") || Mentions(record.Provider, "Windows Defender");
+
+    private static bool IsSecurity(EvtxEventRecord record) =>
+        string.Equals(record.Channel, "Security", StringComparison.OrdinalIgnoreCase) ||
+        Mentions(record.Provider, "Security-Auditing");
+
+    private static bool Mentions(string? text, string token) =>
+        text is not null && text.Contains(token, StringComparison.OrdinalIgnoreCase);
+
+    private static Dictionary<string, string?> Pick(EvtxEventRecord record, params string[] keys)
+    {
+        var picked = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var key in keys)
+        {
+            picked[key] = record.EventData.GetValueOrDefault(key);
+        }
+        return picked;
+    }
 
     private static IEnumerable<Detection> AnalyzeServiceInstall(EvtxEventRecord record)
     {
@@ -166,16 +292,10 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
         var imagePath = record.EventData.GetValueOrDefault("ImagePath") ?? string.Empty;
         var serviceType = record.EventData.GetValueOrDefault("ServiceType") ?? string.Empty;
 
-        var isKernel = serviceType.Contains("kernel", StringComparison.OrdinalIgnoreCase);
-        var matchedToken = FindFirstToken(imagePath, SuspiciousServiceTokens);
-        if (!isKernel && matchedToken is null)
+        if (ServiceInstallRules.Evaluate(imagePath, serviceType) is not { } severity)
         {
             yield break;
         }
-
-        var severity = isKernel || matchedToken is "powershell" or "pwsh" or "cmd.exe" or "mshta" or "psexec"
-            ? DetectionSeverity.Critical
-            : DetectionSeverity.High;
 
         var extra = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -252,6 +372,7 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
         var newProcess = record.EventData.GetValueOrDefault("NewProcessName") ?? string.Empty;
         var cmdLine = record.EventData.GetValueOrDefault("CommandLine") ?? string.Empty;
         var haystack = newProcess + " " + cmdLine;
+        var threats = CommandLineRules.Evaluate(newProcess, cmdLine).ToHashSet();
 
         var extra = new Dictionary<string, string?>(StringComparer.Ordinal)
         {
@@ -260,7 +381,7 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
             ["ParentProcessName"] = record.EventData.GetValueOrDefault("ParentProcessName"),
         };
 
-        if (FindFirstToken(cmdLine, ShadowCopyTokens) is not null)
+        if (threats.Contains(CommandLineThreat.RecoveryInhibition))
         {
             yield return BuildDetection(
                 record,
@@ -271,10 +392,21 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
                 extraEvidence: extra);
         }
 
-        if (haystack.Contains("mimikatz", StringComparison.OrdinalIgnoreCase) ||
-            haystack.Contains("sekurlsa", StringComparison.OrdinalIgnoreCase) ||
-            (haystack.Contains("procdump", StringComparison.OrdinalIgnoreCase) &&
-             cmdLine.Contains("lsass", StringComparison.OrdinalIgnoreCase)))
+        var namesDumpTool = haystack.Contains("mimikatz", StringComparison.OrdinalIgnoreCase) ||
+                            haystack.Contains("sekurlsa", StringComparison.OrdinalIgnoreCase);
+        if (namesDumpTool && CommandLineRules.IsMentionOnly(newProcess, cmdLine) &&
+            !newProcess.Contains("mimikatz", StringComparison.OrdinalIgnoreCase))
+        {
+            // 検索語など、文章として出てくるだけ。
+            yield return BuildDetection(
+                record,
+                ruleId: "CREDENTIAL_TOOL_MENTION_4688",
+                severity: DetectionSeverity.Low,
+                description: $"Credential dumping tool name appears only as text in a command: {newProcess}",
+                mitre: new[] { "T1003" },
+                extraEvidence: extra);
+        }
+        else if (namesDumpTool || threats.Contains(CommandLineThreat.LsassDump))
         {
             yield return BuildDetection(
                 record,
@@ -287,7 +419,7 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
 
         if ((newProcess.Contains("powershell.exe", StringComparison.OrdinalIgnoreCase) ||
              newProcess.Contains("pwsh.exe", StringComparison.OrdinalIgnoreCase)) &&
-            PowerShellEncodedRegex.IsMatch(cmdLine))
+            CommandLineRules.HasEncodedPowerShellPayload(cmdLine))
         {
             yield return BuildDetection(
                 record,
@@ -298,14 +430,18 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
                 extraEvidence: extra);
         }
 
-        if ((newProcess.Contains("certutil", StringComparison.OrdinalIgnoreCase) &&
-             cmdLine.Contains("-urlcache", StringComparison.OrdinalIgnoreCase)) ||
-            (newProcess.Contains("mshta", StringComparison.OrdinalIgnoreCase) &&
-             cmdLine.Contains("http", StringComparison.OrdinalIgnoreCase)) ||
-            (newProcess.Contains("regsvr32", StringComparison.OrdinalIgnoreCase) &&
-             cmdLine.Contains("/i:http", StringComparison.OrdinalIgnoreCase)) ||
-            (newProcess.Contains("bitsadmin", StringComparison.OrdinalIgnoreCase) &&
-             cmdLine.Contains("/transfer", StringComparison.OrdinalIgnoreCase)))
+        if (threats.Contains(CommandLineThreat.CredentialHiveDump))
+        {
+            yield return BuildDetection(
+                record,
+                ruleId: "CREDENTIAL_HIVE_DUMP_4688",
+                severity: DetectionSeverity.High,
+                description: $"Registry hive holding password hashes was exported: {cmdLine}",
+                mitre: new[] { "T1003.002" },
+                extraEvidence: extra);
+        }
+
+        if (threats.Contains(CommandLineThreat.LolbinDownload))
         {
             yield return BuildDetection(
                 record,
@@ -383,10 +519,4 @@ public sealed partial class WindowsStandardThreatAnalyzer : ICriticalEventAnalyz
             MitreTechniques: mitre,
             Evidence: evidence);
     }
-
-    [GeneratedRegex(
-        @"(?:^|\s)[-/](?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\s+['""]?[A-Za-z0-9+/=]{16,}",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-        matchTimeoutMilliseconds: 250)]
-    private static partial Regex PsEncodedRegex();
 }

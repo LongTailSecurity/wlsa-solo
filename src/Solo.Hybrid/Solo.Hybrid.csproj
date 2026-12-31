@@ -17,12 +17,20 @@
     <Company>longtailsecurity</Company>
     <Authors>longtailsecurity</Authors>
     <Copyright>© 2026 longtailsecurity. MIT License.</Copyright>
-    <Version>0.1.0-beta.3</Version>
+    <Version>0.1.0-beta.4</Version>
     <FileVersion>0.1.0.0</FileVersion>
     <AssemblyVersion>0.1.0.0</AssemblyVersion>
     <NeutralLanguage>ja-JP</NeutralLanguage>
     <ApplicationIcon>Assets\wlsa-solo.ico</ApplicationIcon>
     <SatelliteResourceLanguages>ja</SatelliteResourceLanguages>
+
+    <!-- 並列での読み取りは短命なメモリを大量に使い、既定の GC では待ち時間が処理の 4 割を占めた。
+         Server GC で待ち時間を減らし、DATAS (AdaptationMode=1) で使うメモリを必要な分だけに抑える。 -->
+    <ServerGarbageCollection>true</ServerGarbageCollection>
+    <GarbageCollectionAdaptationMode>1</GarbageCollectionAdaptationMode>
+    <!-- 解析は起動ごとに 1 回が普通で、実行中の計測 (PGO) は元が取れない。
+         無効にすると、12 万件の初回の解析が約 10 秒から約 7 秒になった (2 回目は約 0.5 秒遅くなる)。 -->
+    <TieredPGO>false</TieredPGO>
 
     <!-- Single-file publish defaults (override on CLI as needed). -->
     <PublishSingleFile Condition="'$(PublishSingleFile)' == ''">false</PublishSingleFile>

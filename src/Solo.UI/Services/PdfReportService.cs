@@ -10,6 +10,7 @@ using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
 using Solo.Core.Live;
 using Solo.Core.Models;
+using Solo.Core.Services;
 using WLSA.Common.Mitre;
 
 namespace Solo.UI.Services;
@@ -364,12 +365,7 @@ public sealed class PdfReportService
         IReadOnlyList<Detection> detections,
         IReadOnlyDictionary<string, MlScore> mlScores)
     {
-        var top = detections
-            .Select(d => (Det: d, Score: mlScores.TryGetValue(d.DetectionId, out var s) ? s.OverallScore : (double?)null))
-            .OrderByDescending(x => x.Score ?? -1.0)
-            .ThenByDescending(x => (int)x.Det.Severity)
-            .Take(10)
-            .ToList();
+        var top = DetectionRanking.TopRisks(detections, mlScores, 10);
 
         container.Column(col =>
         {
@@ -381,7 +377,7 @@ public sealed class PdfReportService
                 return;
             }
 
-            foreach (var item in top)
+            foreach (var (det, score) in top)
             {
                 col.Item().Border(0.5f).BorderColor(Colors.Grey.Lighten2)
                     .Padding(8).Column(inner =>
@@ -391,33 +387,33 @@ public sealed class PdfReportService
                         {
                             row.RelativeItem().Text(text =>
                             {
-                                text.Span($"[{SeverityLabel(item.Det.Severity)}] ").Bold()
-                                    .FontColor(SeverityHexColor(item.Det.Severity));
-                                text.Span(item.Det.RuleId).Bold();
-                                text.Span($"  /  EID {item.Det.EventId}").FontColor(Colors.Grey.Darken1);
+                                text.Span($"[{SeverityLabel(det.Severity)}] ").Bold()
+                                    .FontColor(SeverityHexColor(det.Severity));
+                                text.Span(det.RuleId).Bold();
+                                text.Span($"  /  EID {det.EventId}").FontColor(Colors.Grey.Darken1);
                             });
                             row.ConstantItem(80).AlignRight().Text(text =>
                             {
-                                text.Span(item.Score is null ? "ML: N/A" : $"ML: {item.Score:F2}")
+                                text.Span(score is null ? "ML: N/A" : $"ML: {score:F2}")
                                     .FontColor(Colors.Grey.Darken2);
                             });
                         });
-                        inner.Item().Text(item.Det.Description).FontSize(9);
+                        inner.Item().Text(det.Description).FontSize(9);
                         inner.Item().Text(text =>
                         {
-                            text.Span($"検出時刻: {item.Det.DetectedAt.LocalDateTime:yyyy-MM-dd HH:mm:ss}  ")
+                            text.Span($"検出時刻: {det.DetectedAt.LocalDateTime:yyyy-MM-dd HH:mm:ss}  ")
                                 .FontSize(8).FontColor(Colors.Grey.Darken1);
-                            text.Span($"ホスト: {item.Det.ComputerName ?? "-"}  ")
+                            text.Span($"ホスト: {det.ComputerName ?? "-"}  ")
                                 .FontSize(8).FontColor(Colors.Grey.Darken1);
-                            text.Span($"ユーザー: {item.Det.UserName ?? "-"}")
+                            text.Span($"ユーザー: {det.UserName ?? "-"}")
                                 .FontSize(8).FontColor(Colors.Grey.Darken1);
                         });
-                        if (item.Det.MitreTechniques.Count > 0)
+                        if (det.MitreTechniques.Count > 0)
                         {
                             inner.Item().Text(text =>
                             {
                                 text.Span("MITRE: ").FontSize(8).Bold();
-                                text.Span(string.Join(", ", item.Det.MitreTechniques)).FontSize(8);
+                                text.Span(string.Join(", ", det.MitreTechniques)).FontSize(8);
                             });
                         }
                     });

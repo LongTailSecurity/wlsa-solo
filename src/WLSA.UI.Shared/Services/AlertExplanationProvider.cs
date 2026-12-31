@@ -136,6 +136,28 @@ public sealed class AlertExplanationProvider
                 },
                 Urgency = ResponseUrgency.Immediate,
             },
+            ["CREDENTIAL_TOOL_MENTION_4688"] = new()
+            {
+                WhatHappened = "認証情報を盗むツールの名前が、コマンドの中に文章として出てきました。ツールが実行された記録ではありません。",
+                WhyItMatters = "検索や開発の作業でもよく起こります。ただし、同じ時間帯にほかの警告があれば、合わせて確認してください。",
+                RecommendedActions = new[]
+                {
+                    "検索や開発など、自分や担当者の作業だったか確認する。",
+                    "心当たりがなければ、同じ時間帯のほかの検出を確認する。",
+                },
+                Urgency = ResponseUrgency.Review,
+            },
+            ["SYSMON_CRED_TOOL_MENTION_1"] = new()
+            {
+                WhatHappened = "認証情報を盗むツールの名前が、コマンドの中に文章として出てきました。ツールが実行された記録ではありません。",
+                WhyItMatters = "検索や開発の作業でもよく起こります。ただし、同じ時間帯にほかの警告があれば、合わせて確認してください。",
+                RecommendedActions = new[]
+                {
+                    "検索や開発など、自分や担当者の作業だったか確認する。",
+                    "心当たりがなければ、同じ時間帯のほかの検出を確認する。",
+                },
+                Urgency = ResponseUrgency.Review,
+            },
             ["POWERSHELL_ENCODED_4688"] = new()
             {
                 WhatHappened = "内容を隠すためBase64でエンコード(難読化)されたPowerShellコマンドが実行されました。",
@@ -193,6 +215,281 @@ public sealed class AlertExplanationProvider
                     "Windowsセキュリティの保護の履歴で、対処結果が「検疫済み/削除済み」になっているか確認する。",
                     "念のためオフラインスキャンまたはフルスキャンを実行する。",
                     "感染のきっかけとなったファイルやWebアクセス元を確認する。",
+                },
+                Urgency = ResponseUrgency.Soon,
+            },
+            ["BRUTE_FORCE_SUCCESS_4624"] = new()
+            {
+                WhatHappened = "ログインの失敗が何度も続いた直後に、同じ接続元からのログインが成功しました。",
+                WhyItMatters = "パスワードを次々に試す攻撃が成功し、侵入された可能性があります。ご自身がパスワードを何度か打ち間違えた直後なら、問題ありません。",
+                RecommendedActions = new[]
+                {
+                    "記録された時刻に、自分や利用者がパスワードを打ち間違えて入り直していないか確認する。",
+                    "接続元(IPアドレス)に心当たりがなければ、PCをネットワークから切り離し、別の安全なPCからパスワードを変更する。",
+                    "ログイン成功後に、アカウントの追加やソフトの導入がないか確認する。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["SUSPICIOUS_SERVICE_4697"] = new()
+            {
+                WhatHappened = "不審な実行ファイルまたは利用者用のフォルダーを参照する新しいWindowsサービスが登録されました。",
+                WhyItMatters = "マルウェアがPCの再起動後も自動で動き続けるために使う、代表的な手口です。",
+                RecommendedActions = new[]
+                {
+                    "サービス名と実行ファイルの場所が、最近入れたソフトのものか確認する。",
+                    "心当たりがなければPCをネットワークから切り離し、セキュリティ担当者に連絡する。",
+                    "同じファイルが他のPCに置かれていないか確認する。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["CREDENTIAL_HIVE_DUMP_4688"] = new()
+            {
+                WhatHappened = "Windowsがパスワード情報を保存している領域(SAM / SECURITY)を、ファイルに書き出すコマンドが実行されました。",
+                WhyItMatters = "書き出したファイルから、このPCのアカウントのパスワードを解析される恐れがあります。",
+                RecommendedActions = new[]
+                {
+                    "バックアップや調査のために、管理者が実行したものか確認する。",
+                    "心当たりがなければPCをネットワークから切り離し、このPCで使っているパスワードを別の安全なPCから変更する。",
+                    "書き出されたファイルが残っていれば、触らずに場所を記録して担当者に伝える。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["SYSMON_CRED_HIVE_DUMP_1"] = new()
+            {
+                WhatHappened = "Windowsがパスワード情報を保存している領域(SAM / SECURITY)を、ファイルに書き出すコマンドが実行されました。",
+                WhyItMatters = "書き出したファイルから、このPCのアカウントのパスワードを解析される恐れがあります。",
+                RecommendedActions = new[]
+                {
+                    "バックアップや調査のために、管理者が実行したものか確認する。",
+                    "心当たりがなければPCをネットワークから切り離し、このPCで使っているパスワードを別の安全なPCから変更する。",
+                    "書き出されたファイルが残っていれば、触らずに場所を記録して担当者に伝える。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["SYSMON_RANDOM_SUBDOMAIN_22"] = new()
+            {
+                WhatHappened = "ランダムな文字列に見えるサブドメインへの問い合わせがありました。同じ親ドメインへの問い合わせは1件にまとめています。",
+                WhyItMatters = "クラウドの正規のサービスでもよく使われる形です。違う名前が次々に続く場合は、DNSを使ってデータを持ち出している可能性があります。",
+                RecommendedActions = new[]
+                {
+                    "親ドメインと、問い合わせたプログラムに心当たりがあるか確認する。",
+                    "心当たりがなく、問い合わせの件数や種類が多い場合は、セキュリティ担当者に相談する。",
+                },
+                Urgency = ResponseUrgency.Review,
+            },
+            ["SYSMON_RECOVERY_INHIBIT_1"] = new()
+            {
+                WhatHappened = "Windowsのバックアップ(シャドウコピー)や回復機能を使えなくするコマンドが実行されました。",
+                WhyItMatters = "ランサムウェアが、ファイルを暗号化する直前に復元の手段を壊すために使う操作です。",
+                RecommendedActions = new[]
+                {
+                    "このPCをただちにネットワークから切り離す(LANケーブルを抜く / Wi-Fiを切る)。",
+                    "電源は切らずそのままにし、社内のセキュリティ担当者または委託先に緊急連絡する。",
+                    "共有フォルダーや他のPCのファイルが暗号化されていないか確認する。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["PS_SHADOW_COPY_4104"] = new()
+            {
+                WhatHappened = "PowerShellで、Windowsのバックアップ(シャドウコピー)を削除する処理が実行されました。",
+                WhyItMatters = "ランサムウェアが、ファイルを暗号化する直前に復元の手段を壊すために使う操作です。",
+                RecommendedActions = new[]
+                {
+                    "バックアップの整理など、管理者が意図した作業か確認する。",
+                    "心当たりがなければPCをただちにネットワークから切り離し、電源は切らずに担当者へ連絡する。",
+                    "共有フォルダーや他のPCのファイルが暗号化されていないか確認する。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["SYSMON_LOLBIN_DOWNLOAD_1"] = new()
+            {
+                WhatHappened = "certutilやmshtaなどのWindows標準ツールを使って、外部からファイルを取得・実行しようとする動きが検出されました。",
+                WhyItMatters = "ウイルス対策ソフトに見つかりにくくするため、正規のツールを悪用する手口です。",
+                RecommendedActions = new[]
+                {
+                    "コマンドに含まれるURLやファイル名に心当たりがあるか確認する。",
+                    "心当たりがなければPCをネットワークから切り離し、セキュリティ担当者に連絡する。",
+                    "直前に開いた添付ファイルやリンクを確認する。",
+                },
+                Urgency = ResponseUrgency.Soon,
+            },
+            ["DEFENDER_SCAN_DISABLED_5010"] = new()
+            {
+                WhatHappened = "Windows Defenderのウイルス検査が無効になりました。",
+                WhyItMatters = "マルウェアが見つからないように、保護を止めた可能性があります。他社のウイルス対策ソフトを入れたときにも、同じ記録が残ることがあります。",
+                RecommendedActions = new[]
+                {
+                    "他社のウイルス対策ソフトを導入した直後か、自分で設定を変えたか確認する。",
+                    "心当たりがなければ、Windowsセキュリティで保護を有効に戻し、フルスキャンを実行する。",
+                    "有効に戻せない場合は、PCをネットワークから切り離して担当者に連絡する。",
+                },
+                Urgency = ResponseUrgency.Soon,
+            },
+            ["SYSMON_DEFENDER_DISABLED_13"] = new()
+            {
+                WhatHappened = "Windows Defenderの保護を無効にする設定が、レジストリに書き込まれました。",
+                WhyItMatters = "画面を通さずに保護を止めるのは、マルウェアがよく使う方法です。他社のウイルス対策ソフトを入れたときにも、同じ記録が残ることがあります。",
+                RecommendedActions = new[]
+                {
+                    "他社のウイルス対策ソフトの導入や、会社の管理設定によるものか確認する。",
+                    "心当たりがなければ、Windowsセキュリティで保護の状態を確認し、フルスキャンを実行する。",
+                    "心当たりがなければPCをネットワークから切り離し、セキュリティ担当者に連絡する。",
+                },
+                Urgency = ResponseUrgency.Soon,
+            },
+            ["PS_DEFENDER_DISABLED_4104"] = new()
+            {
+                WhatHappened = "PowerShellで、Windows Defenderの保護を無効にする命令が実行されました。",
+                WhyItMatters = "マルウェアが、活動する前に保護を止めるためによく使う命令です。",
+                RecommendedActions = new[]
+                {
+                    "検証や開発のために、自分や管理者が実行したものか確認する。",
+                    "心当たりがなければ、保護を有効に戻してフルスキャンを実行する。",
+                    "心当たりがなければPCをネットワークから切り離し、セキュリティ担当者に連絡する。",
+                },
+                Urgency = ResponseUrgency.Soon,
+            },
+            ["PS_AMSI_BYPASS_4104"] = new()
+            {
+                WhatHappened = "PowerShellの内容をウイルス対策ソフトに見せないようにする処理が検出されました。",
+                WhyItMatters = "悪意あるスクリプトが、検査を避けるために最初に行う手口です。通常の業務で使うことはほとんどありません。",
+                RecommendedActions = new[]
+                {
+                    "セキュリティの検証や学習で、自分が実行したものか確認する。",
+                    "心当たりがなければPCをネットワークから切り離し、セキュリティ担当者に連絡する。",
+                    "直前に実行したスクリプトや、開いた添付ファイルを確認する。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["DEFENDER_EXCLUSION_5007"] = new()
+            {
+                WhatHappened = "Windows Defenderの検査から外すファイルやフォルダーが追加されました。",
+                WhyItMatters = "除外した場所にマルウェアを置くと、見つからなくなります。開発ツールなどが、動作を速くするために追加することもあります。",
+                RecommendedActions = new[]
+                {
+                    "追加された場所や種類が、自分で設定したもの、または導入したソフトによるものか確認する。",
+                    "心当たりがなければ、Windowsセキュリティの「除外」から削除し、その場所をスキャンする。",
+                    "ドライブ全体や、ダウンロード・一時フォルダーの除外は、理由がなければ外す。",
+                },
+                Urgency = ResponseUrgency.Review,
+            },
+            ["DEFENDER_ACTION_FAILED_1118"] = new()
+            {
+                WhatHappened = "Windows Defenderがマルウェアを見つけましたが、駆除や隔離に失敗しました。",
+                WhyItMatters = "マルウェアがまだPCに残っている可能性があります。",
+                RecommendedActions = new[]
+                {
+                    "Windowsセキュリティの「保護の履歴」で、対象のファイルと状態を確認する。",
+                    "PCをネットワークから切り離し、Microsoft Defender オフライン スキャンを実行する。",
+                    "繰り返す場合は、セキュリティ担当者に連絡する。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["SYSMON_UAC_DISABLED_13"] = new()
+            {
+                WhatHappened = "管理者の操作の前に確認する機能(UAC)を、無効にする設定が書き込まれました。",
+                WhyItMatters = "無効になると、マルウェアが確認なしで管理者の権限を使えるようになります。",
+                RecommendedActions = new[]
+                {
+                    "ソフトの導入手順などに従って、自分や管理者が変更したものか確認する。",
+                    "心当たりがなければ、UACを有効に戻してPCを再起動する。",
+                    "心当たりがなければPCをネットワークから切り離し、セキュリティ担当者に連絡する。",
+                },
+                Urgency = ResponseUrgency.Soon,
+            },
+            ["SYSMON_UAC_BYPASS_13"] = new()
+            {
+                WhatHappened = "管理者の確認(UAC)を出さずに、プログラムを管理者として動かすための細工が見つかりました。",
+                WhyItMatters = "マルウェアがPCを深く支配するために使う、典型的な手口です。",
+                RecommendedActions = new[]
+                {
+                    "記録されたコマンドが、自分で設定したものか確認する。",
+                    "心当たりがなければPCをネットワークから切り離し、セキュリティ担当者に連絡する。",
+                    "最近入れたソフトや、開いた添付ファイルを確認する。",
+                },
+                Urgency = ResponseUrgency.Soon,
+            },
+            ["SYSMON_WDIGEST_ENABLED_13"] = new()
+            {
+                WhatHappened = "ログイン中のパスワードを、読み取れる形でメモリに残す設定が有効になりました。",
+                WhyItMatters = "攻撃者がこの後にパスワードを盗み取るための準備として使われます。",
+                RecommendedActions = new[]
+                {
+                    "古い社内システムのために、管理者が設定したものか確認する。",
+                    "心当たりがなければPCをネットワークから切り離し、別の安全なPCからパスワードを変更する。",
+                    "セキュリティ担当者に連絡する。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["SYSMON_RDP_ENABLED_13"] = new()
+            {
+                WhatHappened = "このPCへのリモートデスクトップ接続が許可されました。",
+                WhyItMatters = "離れた場所からPCを操作できるようになります。攻撃者が、侵入した後の入口として有効にすることもあります。",
+                RecommendedActions = new[]
+                {
+                    "自分や管理者が有効にしたものか確認する。",
+                    "使わない場合は、Windowsの設定でリモートデスクトップを無効に戻す。",
+                    "心当たりがなければ、不審なログインがないかもあわせて確認する。",
+                },
+                Urgency = ResponseUrgency.Review,
+            },
+            ["SYSMON_ATTACK_PIPE_17"] = new()
+            {
+                WhatHappened = "攻撃ツールが使う名前の通信経路(名前付きパイプ)が作られました。",
+                WhyItMatters = "侵入後の遠隔操作やパスワードの窃取に使われるツールが、動いている可能性があります。",
+                RecommendedActions = new[]
+                {
+                    "セキュリティの検証や学習で、自分が使ったツールか確認する。",
+                    "心当たりがなければPCをネットワークから切り離し、セキュリティ担当者に連絡する。",
+                    "記録されたプログラムの場所を控えておく。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["SYSMON_PIPE_IMPERSONATION_17"] = new()
+            {
+                WhatHappened = "Windowsの機能になりすました通信経路(名前付きパイプ)が作られました。",
+                WhyItMatters = "Windows自身の強い権限(SYSTEM)を奪い取る手口で使われます。",
+                RecommendedActions = new[]
+                {
+                    "セキュリティの検証や学習で、自分が実行したものか確認する。",
+                    "心当たりがなければPCをネットワークから切り離し、セキュリティ担当者に連絡する。",
+                    "記録されたプログラムの場所を控えておく。",
+                },
+                Urgency = ResponseUrgency.Immediate,
+            },
+            ["SYSMON_REMOTE_EXEC_PIPE_17"] = new()
+            {
+                WhatHappened = "他のPCからこのPCのプログラムを動かすツール(PsExecなど)が使われました。",
+                WhyItMatters = "管理作業で使う正規のツールですが、攻撃者が社内のPCへ侵入を広げるときにも使います。",
+                RecommendedActions = new[]
+                {
+                    "システム管理者が、その時刻に作業していたか確認する。",
+                    "心当たりがなければ、接続元のPCとアカウントを調べる。",
+                    "不要な場合は、管理者用の共有へのアクセスを制限する。",
+                },
+                Urgency = ResponseUrgency.Review,
+            },
+            ["SID_HISTORY_ADDED_4765"] = new()
+            {
+                WhatHappened = "アカウントに、別のアカウントの権限を引き継ぐ情報(SID履歴)が追加されました。または、追加が試みられました。",
+                WhyItMatters = "ドメインの移行作業以外で起きた場合は、管理者の権限をひそかに与える手口の可能性があります。",
+                RecommendedActions = new[]
+                {
+                    "ドメインの移行作業中か確認する。",
+                    "心当たりがなければ、対象のアカウントを無効にし、操作したアカウントを調べる。",
+                    "セキュリティ担当者に連絡する。",
+                },
+                Urgency = ResponseUrgency.Soon,
+            },
+            ["DSRM_PASSWORD_SET_4794"] = new()
+            {
+                WhatHappened = "ドメイン管理サーバーの、復旧用の管理者パスワードを設定する操作が行われました。",
+                WhyItMatters = "攻撃者が変更すると、後からいつでもサーバーに入れる裏口になります。",
+                RecommendedActions = new[]
+                {
+                    "サーバーの管理者が、意図して変更したものか確認する。",
+                    "心当たりがなければ、操作したアカウントを無効にし、復旧用パスワードを設定し直す。",
+                    "セキュリティ担当者に連絡する。",
                 },
                 Urgency = ResponseUrgency.Soon,
             },

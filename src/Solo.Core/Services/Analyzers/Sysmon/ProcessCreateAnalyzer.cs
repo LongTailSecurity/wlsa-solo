@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Solo.Core.Models;
 
 namespace Solo.Core.Services.Analyzers.Sysmon;
@@ -55,8 +56,24 @@ public sealed class ProcessCreateAnalyzer : ISysmonSubAnalyzer
     {
         " -enc ",
         " -encodedcommand ",
-        " -e ",
         " -ec ",
+    };
+
+    private sealed record SharedRule(
+        CommandLineThreat Threat,
+        string RuleId,
+        DetectionSeverity Severity,
+        string Description,
+        IReadOnlyList<string> Mitre);
+
+    private static readonly SharedRule[] SharedRules =
+    {
+        new(CommandLineThreat.RecoveryInhibition, "SYSMON_RECOVERY_INHIBIT_1", DetectionSeverity.Critical,
+            "Volume Shadow Copy deletion / recovery inhibition attempted", new[] { "T1490" }),
+        new(CommandLineThreat.CredentialHiveDump, "SYSMON_CRED_HIVE_DUMP_1", DetectionSeverity.High,
+            "Registry hive holding password hashes was exported", new[] { "T1003.002" }),
+        new(CommandLineThreat.LolbinDownload, "SYSMON_LOLBIN_DOWNLOAD_1", DetectionSeverity.High,
+            "Living-off-the-land binary download/execution detected", new[] { "T1218" }),
     };
 
     /// <inheritdoc />
@@ -71,8 +88,37 @@ public sealed class ProcessCreateAnalyzer : ISysmonSubAnalyzer
 
         var imageLower = SysmonEventData.Normalize(image);
         var cmdLower = SysmonEventData.Normalize(commandLine);
+        // 名前を変えて実行された標準ツールも見つけられるよう、元のファイル名も合わせて見る。
+        var process = image + " " + SysmonEventData.Get(record.EventData, "OriginalFileName");
+        var threats = CommandLineRules.Evaluate(process, commandLine ?? string.Empty).ToHashSet();
         // Use a single haystack to keep the keyword scan O(N) and case-insensitive.
-        var haystack = imageLower + " " + cmdLower;
+        var program = SysmonEventData.Normalize(process);
+        var haystack = program + " " + cmdLower;
+
+        // 0. ツールの名前が文章として出てくるだけ (検索語など) → Low。プログラム自体の名前なら通常どおり扱う。
+        if (CommandLineRules.IsMentionOnly(process, commandLine ?? string.Empty) &&
+            MatchAny(program, LsassToolMarkers) is null && MatchAny(program, GenericCredDumpTools) is null)
+        {
+            var mentioned = MatchAny(cmdLower, LsassToolMarkers) ?? MatchAny(cmdLower, GenericCredDumpTools);
+            if (mentioned is not null)
+            {
+                yield return BuildDetection(
+                    record,
+                    ruleId: "SYSMON_CRED_TOOL_MENTION_1",
+                    severity: DetectionSeverity.Low,
+                    description: $"Credential-dumping tool name '{mentioned}' appears only as text in a command",
+                    mitre: MitreCredDumpGeneric,
+                    image: image,
+                    commandLine: commandLine,
+                    parentImage: parentImage,
+                    parentCommandLine: parentCommandLine,
+                    user: user,
+                    hashes: hashes,
+                    marker: mentioned);
+            }
+
+            yield break;
+        }
 
         // 1. LSASS-targeting tools (Mimikatz family) → Critical.
         var lsassTool = MatchAny(haystack, LsassToolMarkers);
@@ -94,14 +140,15 @@ public sealed class ProcessCreateAnalyzer : ISysmonSubAnalyzer
             // Continue to also flag PowerShell-encoded if both apply.
         }
 
-        // 2. Other credential-dumping tools → High.
-        var genericTool = MatchAny(haystack, GenericCredDumpTools);
+        // 2. Other credential-dumping tools → High, or Critical when aimed at LSASS.
+        var dumpsLsass = threats.Contains(CommandLineThreat.LsassDump);
+        var genericTool = MatchAny(haystack, GenericCredDumpTools) ?? (dumpsLsass ? "lsass dump" : null);
         if (genericTool is not null && lsassTool is null)
         {
             yield return BuildDetection(
                 record,
                 ruleId: "SYSMON_CRED_DUMP_TOOL_1",
-                severity: DetectionSeverity.High,
+                severity: dumpsLsass ? DetectionSeverity.Critical : DetectionSeverity.High,
                 description: $"Credential-dumping tool '{genericTool}' executed",
                 mitre: MitreCredDumpGeneric,
                 image: image,
@@ -116,7 +163,10 @@ public sealed class ProcessCreateAnalyzer : ISysmonSubAnalyzer
         // 3. PowerShell with EncodedCommand → High.
         if (IsPowerShell(imageLower))
         {
-            var encodedFlag = MatchAny(" " + cmdLower, EncodedCommandFlags);
+            var encodedFlag = MatchAny(" " + cmdLower, EncodedCommandFlags)
+                              ?? (CommandLineRules.HasEncodedPowerShellPayload(commandLine ?? string.Empty)
+                                  ? "-EncodedCommand"
+                                  : null);
             if (encodedFlag is not null)
             {
                 yield return BuildDetection(
@@ -152,6 +202,27 @@ public sealed class ProcessCreateAnalyzer : ISysmonSubAnalyzer
                 user: user,
                 hashes: hashes,
                 marker: "rundll32-empty-args");
+        }
+
+        // 5. Security 4688 と共通の判定。
+        foreach (var rule in SharedRules)
+        {
+            if (threats.Contains(rule.Threat))
+            {
+                yield return BuildDetection(
+                    record,
+                    ruleId: rule.RuleId,
+                    severity: rule.Severity,
+                    description: rule.Description,
+                    mitre: rule.Mitre,
+                    image: image,
+                    commandLine: commandLine,
+                    parentImage: parentImage,
+                    parentCommandLine: parentCommandLine,
+                    user: user,
+                    hashes: hashes,
+                    marker: rule.Threat.ToString());
+            }
         }
     }
 

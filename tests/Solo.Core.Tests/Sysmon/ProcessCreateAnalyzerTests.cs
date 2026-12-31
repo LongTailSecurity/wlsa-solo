@@ -26,17 +26,22 @@ public class ProcessCreateAnalyzerTests
     }
 
     [Fact]
-    public void DetectsProcDump_AsHigh()
+    public void DetectsProcDump_AsHigh_AndLsassDumpAsCritical()
     {
         var analyzer = new ProcessCreateAnalyzer();
         var record = SysmonTestHelpers.ProcessCreate(
             image: @"C:\Sysinternals\procdump.exe",
+            commandLine: @"procdump.exe -accepteula -ma notepad.exe notepad.dmp");
+
+        analyzer.Analyze(record).Should().ContainSingle()
+            .Which.Severity.Should().Be(DetectionSeverity.High);
+
+        var lsass = SysmonTestHelpers.ProcessCreate(
+            image: @"C:\Sysinternals\procdump.exe",
             commandLine: @"procdump.exe -accepteula -ma lsass.exe lsass.dmp");
 
-        var detections = analyzer.Analyze(record).ToList();
-
-        detections.Should().ContainSingle()
-            .Which.Severity.Should().Be(DetectionSeverity.High);
+        analyzer.Analyze(lsass).Should().ContainSingle()
+            .Which.Severity.Should().Be(DetectionSeverity.Critical);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -71,14 +72,7 @@ public sealed class EvtxAnalyzer : IEvtxAnalyzer
     {
         var lf = loggerFactory ?? NullLoggerFactory.Instance;
         var parser = new EvtxParser(lf.CreateLogger<EvtxParser>());
-        var analyzers = new ICriticalEventAnalyzer[]
-        {
-            new LoginFailureAnalyzer(),
-            new AccountCreationAnalyzer(),
-            new PowerShellAnalyzer(),
-            new SysmonAnalyzer(),
-            new WindowsStandardThreatAnalyzer(),
-        };
+        var analyzers = CreateDefaultAnalyzers();
         var enricher = new ContextAwareEnricher(new ThreatContextProvider());
         return new EvtxAnalyzer(
             parser,
@@ -88,6 +82,16 @@ public sealed class EvtxAnalyzer : IEvtxAnalyzer
             database,
             mlInference);
     }
+
+    /// <summary>標準の検出一式。アプリの登録と同じ中身になることを、テストで確かめている。</summary>
+    internal static ICriticalEventAnalyzer[] CreateDefaultAnalyzers() =>
+    [
+        new LoginFailureAnalyzer(),
+        new AccountCreationAnalyzer(),
+        new PowerShellAnalyzer(),
+        new SysmonAnalyzer(),
+        new WindowsStandardThreatAnalyzer(),
+    ];
 
     /// <inheritdoc />
     public Task<EvtxAnalysisResult> AnalyzeAsync(
@@ -141,6 +145,10 @@ public sealed class EvtxAnalyzer : IEvtxAnalyzer
         var criticalEvents = 0;
         var mlEnabled = enableMl && _mlInference?.IsAvailable == true;
         var dispatch = BuildDispatch(_analyzers);
+        foreach (var analyzer in _analyzers)
+        {
+            analyzer.Reset();
+        }
 
         try
         {
@@ -166,7 +174,7 @@ public sealed class EvtxAnalyzer : IEvtxAnalyzer
 
                         foreach (var analyzer in targets)
                         {
-                            foreach (var d in analyzer.OnRecord(record))
+                            foreach (var d in RunAnalyzer(analyzer, record))
                             {
                                 detections.Add(d);
                                 if (mlEnabled)
@@ -413,6 +421,33 @@ public sealed class EvtxAnalyzer : IEvtxAnalyzer
         bag["ml_overall"] = score.OverallScore.ToString("F4", inv);
 
         return detection with { Evidence = bag };
+    }
+
+    /// <summary>
+    /// 1 件の記録を判定する。正規表現の時間切れを起こすように作られた記録があっても、
+    /// その記録だけを飛ばし、残りの解析を続ける。
+    /// </summary>
+    private List<Detection> RunAnalyzer(ICriticalEventAnalyzer analyzer, EvtxEventRecord record)
+    {
+        var found = new List<Detection>();
+        try
+        {
+            foreach (var d in analyzer.OnRecord(record))
+            {
+                found.Add(d);
+            }
+        }
+        catch (RegexMatchTimeoutException ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "{Analyzer} timed out on record {RecordId} (EventID {EventId}); skipping this record",
+                analyzer.GetType().Name,
+                record.RecordId,
+                record.EventId);
+        }
+
+        return found;
     }
 
     private static Dictionary<int, List<ICriticalEventAnalyzer>> BuildDispatch(

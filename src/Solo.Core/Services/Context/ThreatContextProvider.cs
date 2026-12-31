@@ -58,6 +58,14 @@ public sealed class ThreatContextProvider : IThreatContextProvider
         "fs-",
     };
 
+    private readonly TimeZoneInfo _timeZone;
+
+    /// <summary>既定では、この PC のタイムゾーンで営業時間外と週末を判定する。</summary>
+    public ThreatContextProvider(TimeZoneInfo? timeZone = null)
+    {
+        _timeZone = timeZone ?? TimeZoneInfo.Local;
+    }
+
     /// <inheritdoc />
     public TimeContext ResolveTimeContext(Detection detection)
     {
@@ -66,13 +74,13 @@ public sealed class ThreatContextProvider : IThreatContextProvider
             return TimeContext.BusinessHours;
         }
 
-        var ts = detection.DetectedAt.UtcDateTime;
+        var ts = TimeZoneInfo.ConvertTime(detection.DetectedAt, _timeZone);
         if (ts.DayOfWeek == DayOfWeek.Saturday || ts.DayOfWeek == DayOfWeek.Sunday)
         {
             return TimeContext.Weekend;
         }
 
-        // 22:00–05:59 UTC inclusive — same heuristic as the existing analyzers.
+        // 現地時刻の 22:00〜05:59。各アナライザーの営業時間外の判定と同じ。
         return ts.Hour >= 22 || ts.Hour < 6
             ? TimeContext.OffHours
             : TimeContext.BusinessHours;

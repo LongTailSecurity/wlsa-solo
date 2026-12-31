@@ -50,6 +50,13 @@ public static class MitreCatalog
         ["T1490"]      = new("T1490",      "Inhibit System Recovery",                 "Impact"),
         ["T1546"]      = new("T1546",      "Event Triggered Execution",               "Privilege Escalation"),
         ["T1562.001"]  = new("T1562.001",  "Disable or Modify Tools",                 "Defense Evasion"),
+        ["T1003.002"]  = new("T1003.002",  "Security Account Manager",                "Credential Access"),
+        ["T1021.001"]  = new("T1021.001",  "Remote Desktop Protocol",                 "Lateral Movement"),
+        ["T1134.001"]  = new("T1134.001",  "Token Impersonation/Theft",               "Privilege Escalation"),
+        ["T1134.005"]  = new("T1134.005",  "SID-History Injection",                   "Privilege Escalation"),
+        ["T1548.002"]  = new("T1548.002",  "Bypass User Account Control",             "Privilege Escalation"),
+        ["T1559"]      = new("T1559",      "Inter-Process Communication",             "Execution"),
+        ["T1569.002"]  = new("T1569.002",  "Service Execution",                       "Execution"),
     };
 
     /// <summary>

@@ -49,6 +49,9 @@ public static class SysmonEventIds
     /// <summary>Registry key or value renamed (Sysmon EID 14).</summary>
     public const int RegistryKeyRename = 14;
 
+    /// <summary>Named pipe created (Sysmon EID 17).</summary>
+    public const int PipeCreated = 17;
+
     /// <summary>DNS query observed (Sysmon EID 22).</summary>
     public const int DnsQuery = 22;
 

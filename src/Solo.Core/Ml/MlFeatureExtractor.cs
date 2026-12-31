@@ -17,7 +17,7 @@ namespace Solo.Core.Ml;
 ///   3 temporal:  hour, day_of_week, is_off_hours
 ///
 /// Known limit: the Python frequency encoder uses CPython's <c>hash()</c>,
-/// which is salted and differs from <c>String.GetHashCode()</c>. The C#
+/// which is salted and differs from the FNV-1a hash used here. The C#
 /// values therefore won't be byte-identical to the training distribution,
 /// but the encoding is itself only an approximation in the Python code
 /// (see the comment in <c>feature_extractor._get_frequency_score</c>) so
@@ -214,10 +214,9 @@ public sealed class MlFeatureExtractor : IMlFeatureExtractor
 
     /// <summary>
     /// Hash-based frequency approximation. Mirrors the Python implementation
-    /// (<c>(abs(hash(value)) % 10000) / 10000</c>) but uses
-    /// <see cref="string.GetHashCode(StringComparison)"/> with
-    /// <see cref="StringComparison.Ordinal"/> for deterministic results on
-    /// .NET. As noted in the class doc-comment, the absolute value differs
+    /// (<c>(abs(hash(value)) % 10000) / 10000</c>) but uses FNV-1a, because
+    /// <see cref="string.GetHashCode()"/> is seeded per process and would give
+    /// the same log a different score after every restart. As noted in the class doc-comment, the absolute value differs
     /// from CPython's salted hash; the encoding is treated as an approximate
     /// "ordinal" feature by the trees so the ranking signal is preserved.
     /// </summary>
@@ -227,8 +226,11 @@ public sealed class MlFeatureExtractor : IMlFeatureExtractor
         {
             return 0.0f;
         }
-        // Use Math.Abs on a long to safely handle int.MinValue.
-        long hash = Math.Abs((long)value.GetHashCode(StringComparison.Ordinal));
+        var hash = 2166136261u;
+        foreach (var c in value)
+        {
+            hash = unchecked((hash ^ c) * 16777619u);
+        }
         var bucket = hash % 10000;
         var score = bucket / 10000.0f;
         return score > 1.0f ? 1.0f : score;

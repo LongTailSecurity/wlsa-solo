@@ -31,7 +31,7 @@ public class ContextAwareEnricherTests
     [Fact]
     public void PromotesSeverity_WhenOffHoursAdminLogin()
     {
-        var enricher = new ContextAwareEnricher(new ThreatContextProvider());
+        var enricher = new ContextAwareEnricher(new ThreatContextProvider(TimeZoneInfo.Utc));
         // Tuesday 2025-06-10 03:00 UTC → off hours.
         var detection = MakeDetection(
             DetectionSeverity.Medium,
@@ -49,7 +49,7 @@ public class ContextAwareEnricherTests
     [Fact]
     public void DoesNotPromote_WhenBusinessHoursRegularUser()
     {
-        var enricher = new ContextAwareEnricher(new ThreatContextProvider());
+        var enricher = new ContextAwareEnricher(new ThreatContextProvider(TimeZoneInfo.Utc));
         // Tuesday 2025-06-10 14:00 UTC → business hours.
         var detection = MakeDetection(
             DetectionSeverity.Medium,
@@ -66,7 +66,7 @@ public class ContextAwareEnricherTests
     [Fact]
     public void PromotesMediumOnDomainController()
     {
-        var enricher = new ContextAwareEnricher(new ThreatContextProvider());
+        var enricher = new ContextAwareEnricher(new ThreatContextProvider(TimeZoneInfo.Utc));
         var detection = MakeDetection(
             DetectionSeverity.Medium,
             new DateTimeOffset(2025, 6, 10, 14, 0, 0, TimeSpan.Zero),
@@ -82,7 +82,7 @@ public class ContextAwareEnricherTests
     [Fact]
     public void IdentifiesServiceAccount()
     {
-        var enricher = new ContextAwareEnricher(new ThreatContextProvider());
+        var enricher = new ContextAwareEnricher(new ThreatContextProvider(TimeZoneInfo.Utc));
         var detection = MakeDetection(
             DetectionSeverity.High,
             new DateTimeOffset(2025, 6, 10, 14, 0, 0, TimeSpan.Zero),
@@ -96,7 +96,7 @@ public class ContextAwareEnricherTests
     [Fact]
     public void AssignsRiskScore_BetweenZeroAndHundred()
     {
-        var enricher = new ContextAwareEnricher(new ThreatContextProvider());
+        var enricher = new ContextAwareEnricher(new ThreatContextProvider(TimeZoneInfo.Utc));
         var detection = MakeDetection(
             DetectionSeverity.Critical,
             new DateTimeOffset(2025, 6, 7, 23, 0, 0, TimeSpan.Zero), // Saturday weekend

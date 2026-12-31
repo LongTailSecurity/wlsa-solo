@@ -15,21 +15,32 @@ namespace Solo.Core.Services;
 /// <summary>
 /// Streaming EVTX parser built on top of the <c>Evtx</c> NuGet package
 /// (Eric Zimmerman, v1.5.x). Yields <see cref="EvtxEventRecord"/> values one
-/// at a time so analyzers can run in O(records) memory regardless of file size.
+/// at a time, in file order. Chunks are decoded in parallel with a bounded
+/// read-ahead, so memory stays flat regardless of file size.
 /// </summary>
 /// <remarks>
-/// The Evtx library exposes records via <c>EventLog.GetEventRecords()</c>. We
+/// The Evtx library exposes records via <c>ChunkInfo.EventRecords</c>. We
 /// flatten its <c>Payload</c> XML (which contains the inner
 /// <c>&lt;EventData&gt;</c> / <c>&lt;UserData&gt;</c>) into a dictionary so
 /// downstream analyzers do not depend on the parser library directly.
 /// </remarks>
 public sealed class EvtxParser
 {
+    private const int FileHeaderSize = 0x1000;
+    private const int ChunkSize = 0x10000;
+
     private readonly ILogger<EvtxParser> _logger;
+    private readonly int _maxDegreeOfParallelism;
 
     /// <summary>Construct with an injected logger (or use the no-op default).</summary>
-    public EvtxParser(ILogger<EvtxParser>? logger = null)
+    /// <param name="logger">Logger, or <c>null</c> for none.</param>
+    /// <param name="maxDegreeOfParallelism">
+    /// 同時に変換するチャンクの数。省略時は論理コア数の半分 (最大 4) で、PC の操作に余力を残す。
+    /// </param>
+    public EvtxParser(ILogger<EvtxParser>? logger = null, int? maxDegreeOfParallelism = null)
     {
+        _maxDegreeOfParallelism = Math.Max(
+            1, maxDegreeOfParallelism ?? Math.Min(Environment.ProcessorCount / 2, 4));
         _logger = logger ?? NullLogger<EvtxParser>.Instance;
     }
 
@@ -50,7 +61,6 @@ public sealed class EvtxParser
         ValidatePath(filePath);
 
         FileStream stream;
-        EvtxLib.EventLog log;
         try
         {
             // OSが書き込み中のライブ EVTX ログでも共有違反を起こさず安全に開く
@@ -77,7 +87,8 @@ public sealed class EvtxParser
 
         try
         {
-            log = new EvtxLib.EventLog(stream);
+            // ファイルの先頭が EVTX の形式かどうかを、ここで確かめる。
+            _ = new EvtxLib.EventLog(stream);
         }
         catch (Exception ex)
         {
@@ -90,58 +101,130 @@ public sealed class EvtxParser
 
         await using (stream.ConfigureAwait(false))
         {
-            // Evtx's enumerator surfaces one chunk at a time and may throw on
-            // corrupt records mid-iteration. We catch per-record so a single
-            // bad chunk does not abort the whole file.
-            using var enumerator = log.GetEventRecords().GetEnumerator();
+            // 1 チャンク (64 KB) は単独で読めるので、複数を同時に変換し、結果はファイルの順に返す。
+            // 総当たりの検出などは順番に依存するため、並べ替えてはいけない。
+            using var throttle = new SemaphoreSlim(_maxDegreeOfParallelism);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var pending = new Queue<Task<List<EvtxEventRecord>>>();
+            var readAhead = _maxDegreeOfParallelism * 2;
+            var nextChunk = 0;
+            var endOfFile = false;
 
-            while (true)
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                bool hasNext;
-                EvtxLib.EventRecord? raw = null;
-                try
+                while (true)
                 {
-                    hasNext = enumerator.MoveNext();
-                    if (hasNext)
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    // 先読みに上限を付け、大きなログでもメモリの使用量を一定に保つ。
+                    while (!endOfFile && pending.Count < readAhead)
                     {
-                        raw = enumerator.Current;
+                        var bytes = TryReadChunk(stream, nextChunk, filePath);
+                        if (bytes is null)
+                        {
+                            endOfFile = true;
+                            break;
+                        }
+
+                        var chunkNumber = nextChunk++;
+                        if (HasChunkSignature(bytes))
+                        {
+                            pending.Enqueue(Task.Run(
+                                () => ParseChunkAsync(bytes, chunkNumber, filePath, throttle, stop.Token),
+                                CancellationToken.None));
+                        }
+                    }
+
+                    if (pending.Count == 0)
+                    {
+                        yield break;
+                    }
+
+                    var records = await pending.Dequeue().ConfigureAwait(false);
+                    foreach (var record in records)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        yield return record;
                     }
                 }
-                catch (Exception ex)
+            }
+            finally
+            {
+                // 途中でやめたときも、残りの処理が終わってから throttle を破棄する。
+                stop.Cancel();
+                foreach (var task in pending)
                 {
-                    _logger.LogWarning(
-                        ex,
-                        "EVTX record enumeration failed in {FilePath}; skipping rest of stream",
-                        filePath);
-                    yield break;
-                }
-
-                if (!hasNext || raw is null)
-                {
-                    yield break;
-                }
-
-                EvtxEventRecord? mapped = null;
-                try
-                {
-                    mapped = MapRecord(raw);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(
-                        ex,
-                        "Skipping malformed EVTX record {RecordNumber} in {FilePath}",
-                        raw.RecordNumber,
-                        filePath);
-                }
-
-                if (mapped is not null)
-                {
-                    yield return mapped;
+                    await ((Task)task).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
             }
+        }
+    }
+
+    private byte[]? TryReadChunk(FileStream stream, int chunkNumber, string filePath)
+    {
+        try
+        {
+            stream.Position = FileHeaderSize + ((long)chunkNumber * ChunkSize);
+            var bytes = new byte[ChunkSize];
+            return stream.ReadAtLeast(bytes, ChunkSize, throwOnEndOfStream: false) == ChunkSize ? bytes : null;
+        }
+        catch (IOException ex)
+        {
+            _logger.LogWarning(ex, "EVTX read failed in {FilePath}; skipping rest of file", filePath);
+            return null;
+        }
+    }
+
+    private static bool HasChunkSignature(byte[] bytes) =>
+        bytes.AsSpan().StartsWith("ElfChnk\0"u8);
+
+    private async Task<List<EvtxEventRecord>> ParseChunkAsync(
+        byte[] bytes,
+        int chunkNumber,
+        string filePath,
+        SemaphoreSlim throttle,
+        CancellationToken cancellationToken)
+    {
+        await throttle.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var records = new List<EvtxEventRecord>();
+            try
+            {
+                var chunk = new EvtxLib.ChunkInfo(
+                    bytes, FileHeaderSize + ((long)chunkNumber * ChunkSize), chunkNumber);
+                foreach (var raw in chunk.EventRecords)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        records.Add(MapRecord(raw));
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogDebug(
+                            ex,
+                            "Skipping malformed EVTX record {RecordNumber} in {FilePath}",
+                            raw.RecordNumber,
+                            filePath);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // 壊れたチャンクだけを飛ばし、後ろのチャンクは読み続ける。
+                _logger.LogWarning(
+                    ex,
+                    "EVTX chunk {ChunkNumber} could not be parsed in {FilePath}; skipping it",
+                    chunkNumber,
+                    filePath);
+            }
+
+            return records;
+        }
+        finally
+        {
+            throttle.Release();
         }
     }
 
@@ -226,10 +309,30 @@ public sealed class EvtxParser
 
             var value = data.Value;
             // Empty <Data Name="X" /> tags should map to null, not "".
-            dict[nameAttr] = string.IsNullOrEmpty(value) ? null : value;
+            dict[nameAttr] = string.IsNullOrEmpty(value) ? null : DecodeEntities(value);
         }
 
         return dict;
+    }
+
+    /// <summary>
+    /// Evtx ライブラリは値を二重にエスケープして返すため、XML として読んだ後も
+    /// <c>&amp;gt;</c> などが残る。1 回だけ元の文字に戻す。
+    /// </summary>
+    internal static string DecodeEntities(string value)
+    {
+        if (!value.Contains('&', StringComparison.Ordinal))
+        {
+            return value;
+        }
+
+        // &amp; は最後に戻す。先に戻すと、元から "&lt;" と書かれた値まで変換してしまう。
+        return value
+            .Replace("&lt;", "<", StringComparison.Ordinal)
+            .Replace("&gt;", ">", StringComparison.Ordinal)
+            .Replace("&quot;", "\"", StringComparison.Ordinal)
+            .Replace("&apos;", "'", StringComparison.Ordinal)
+            .Replace("&amp;", "&", StringComparison.Ordinal);
     }
 
     private static readonly IReadOnlyDictionary<string, string?> EmptyEventData =

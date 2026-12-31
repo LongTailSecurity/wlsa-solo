@@ -11,8 +11,8 @@ namespace Solo.Core.Services.Analyzers;
 /// </summary>
 /// <remarks>
 /// Analyzers are <b>not</b> thread-safe by contract: the orchestrator feeds
-/// them sequentially. They are expected to be single-use per analysis run —
-/// the orchestrator instantiates a fresh set per file.
+/// them sequentially. One instance may serve several analysis runs, so the
+/// orchestrator calls <see cref="Reset"/> before each run.
 /// </remarks>
 public interface ICriticalEventAnalyzer
 {
@@ -34,4 +34,13 @@ public interface ICriticalEventAnalyzer
     /// (e.g. brute-force windows) and yield their detections.
     /// </summary>
     IEnumerable<Detection> Drain();
+
+    /// <summary>
+    /// Forget everything learned from earlier runs. Stateful analyzers must
+    /// override this; otherwise a second scan in the same session would treat
+    /// an attack it has already reported as a duplicate and miss it.
+    /// </summary>
+    void Reset()
+    {
+    }
 }
